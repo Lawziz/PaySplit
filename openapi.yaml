@@ -1,0 +1,74 @@
+openapi: 3.1.0
+info:
+  title: PaySplit API
+  version: 0.1.0
+  description: Initial contract for implemented application endpoints. Provider money movement remains disabled pending provider capability verification.
+servers:
+  - url: http://localhost:3000
+paths:
+  /api/wallets:
+    get:
+      summary: List the authenticated user's wallets
+      security: [{ SupabaseSession: [] }]
+      responses:
+        "200": { description: Wallet list }
+        "401": { description: Unauthenticated }
+    post:
+      summary: Create a wallet
+      security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, category]
+              properties:
+                name: { type: string, maxLength: 60 }
+                category: { type: string, enum: [Savings, Emergency, Rent, Bills, Education, Travel, Investment, Other] }
+                description: { type: [string, "null"], maxLength: 240 }
+                targetAmount: { type: [string, number, "null"] }
+      responses:
+        "201": { description: Wallet created }
+        "400": { description: Validation error }
+  /api/beneficiaries:
+    get:
+      summary: List beneficiaries
+      security: [{ SupabaseSession: [] }]
+      responses: { "200": { description: Beneficiary list } }
+    post:
+      summary: Save a beneficiary (does not initiate a transfer)
+      security: [{ SupabaseSession: [] }]
+      responses:
+        "201": { description: Beneficiary saved }
+        "400": { description: Validation error }
+  /api/split-rules:
+    get:
+      summary: List split rules
+      security: [{ SupabaseSession: [] }]
+      responses: { "200": { description: Split rules } }
+    post:
+      summary: Create a draft split rule
+      security: [{ SupabaseSession: [] }]
+      responses:
+        "201": { description: Draft rule created }
+        "409": { description: Destination already has a rule }
+  /api/profile:
+    patch:
+      summary: Update profile and expected salary day
+      security: [{ SupabaseSession: [] }]
+      responses: { "200": { description: Profile updated } }
+  /api/webhooks/paystack:
+    post:
+      summary: Verify a Paystack webhook signature
+      description: Persists and processes no financial event until provider event mapping and reconciliation are implemented.
+      responses:
+        "200": { description: Verified event acknowledged }
+        "401": { description: Invalid signature }
+        "503": { description: Webhook secret missing }
+components:
+  securitySchemes:
+    SupabaseSession:
+      type: apiKey
+      in: cookie
+      name: sb-access-token
