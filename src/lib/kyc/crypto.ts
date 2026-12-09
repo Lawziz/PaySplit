@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 
 function encryptionKey() {
   const raw = process.env.PII_ENCRYPTION_KEY;
@@ -22,6 +22,12 @@ export function decryptKycIdentifier(value: string) {
   const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivPart, "base64url"));
   decipher.setAuthTag(Buffer.from(tagPart, "base64url"));
   return Buffer.concat([decipher.update(Buffer.from(dataPart, "base64url")), decipher.final()]).toString("utf8");
+}
+
+export function fingerprintBeneficiaryAccount(bankCode: string, accountNumber: string) {
+  return createHmac("sha256", encryptionKey())
+    .update(`beneficiary:${bankCode.trim().toUpperCase()}:${accountNumber}`)
+    .digest("hex");
 }
 
 export function maskIdentifier(value: string) {

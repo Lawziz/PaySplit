@@ -120,9 +120,24 @@ async function initiatePaystackTransfer(input: TransferInput): Promise<TransferR
 
 export const paystackAdapter: PaymentProvider = {
   async resolveAccount(accountNumber: string, bankCode: string): Promise<ResolvedAccount> {
+    if (!/^\d{10}$/.test(accountNumber) || !bankCode.trim()) {
+      throw new Error("Enter a valid Nigerian account number and bank code.");
+    }
     const params = new URLSearchParams({ account_number: accountNumber, bank_code: bankCode });
-    const data = await paystackRequest<{ account_name: string; account_number: string; bank_id?: number }>(`/bank/resolve?${params}`);
-    return { accountName: data.account_name, accountNumber: data.account_number, ...(data.bank_id ? { bankId: data.bank_id } : {}) };
+    let data: { account_name: string; account_number: string; bank_id?: number };
+    try {
+      data = await paystackRequest<{ account_name: string; account_number: string; bank_id?: number }>(`/bank/resolve?${params}`);
+    } catch (error) {
+      if (process.env.PAYSTACK_SECRET_KEY?.startsWith("sk_test_") && error instanceof PaystackError
+        && (error.status === 400 || error.status === 404)) {
+        throw new Error("Paystack test mode cannot resolve this account. Use a supported test account and bank code.");
+      }
+      throw error;
+    }
+    if (!data.account_name?.trim() || data.account_number !== accountNumber) {
+      throw new Error("Paystack returned incomplete or mismatched account details.");
+    }
+    return { accountName: data.account_name.trim(), accountNumber: data.account_number, ...(data.bank_id ? { bankId: data.bank_id } : {}) };
   },
 
   async listBanks(): Promise<Bank[]> {

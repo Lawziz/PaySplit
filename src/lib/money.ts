@@ -30,6 +30,12 @@ export function formatNaira(kobo: MinorUnits): string {
   return `${prefix}${formattedWhole}${decimal}${cents}${suffix}`;
 }
 
+export function koboToNairaInput(kobo: MinorUnits): string {
+  const amount = asMinorUnits(kobo);
+  if (amount < BigInt(0)) throw new Error("Money amounts cannot be negative.");
+  return `${amount / BigInt(100)}.${String(amount % BigInt(100)).padStart(2, "0")}`;
+}
+
 export function nairaToKobo(value: string | number): number {
   const amount = String(value).trim();
   const match = amount.match(/^(\d+)(?:\.(\d{1,2}))?$/);

@@ -170,7 +170,7 @@ async function insertExecutionItems(
 
 async function loadBeneficiary(admin: AdminClient, userId: string, beneficiaryId: string) {
   const { data, error } = await admin.from("beneficiaries")
-    .select("id,name,bank_code,account_number_encrypted,paystack_recipient_code")
+    .select("id,name,account_name,bank_code,account_number_encrypted,paystack_recipient_code")
     .eq("id", beneficiaryId)
     .eq("user_id", userId)
     .is("archived_at", null)
@@ -191,7 +191,7 @@ async function ensureRecipient(
   if (!beneficiary.account_number_encrypted) throw new Error("Beneficiary account details must be saved again before transfer.");
   const accountNumber = decryptKycIdentifier(beneficiary.account_number_encrypted);
   const recipient = await provider.createTransferRecipient({
-    name: beneficiary.name,
+    name: beneficiary.account_name || beneficiary.name,
     accountNumber,
     bankCode: beneficiary.bank_code,
     currency: "NGN",

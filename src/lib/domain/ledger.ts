@@ -47,6 +47,17 @@ export interface LedgerAccountBalance {
   balanceKobo: string;
 }
 
+export interface LedgerActivity {
+  id: string;
+  reference: string;
+  direction: LedgerDirection;
+  amountKobo: string;
+  transactionType: string;
+  status: string;
+  description: string | null;
+  createdAt: string;
+}
+
 function assertSafeMinorUnits(value: number, label: string) {
   if (!Number.isSafeInteger(value) || value <= 0) {
     throw new Error(`${label} must be a positive safe integer number of kobo.`);
@@ -133,6 +144,28 @@ export async function postLedgerTransaction(
   return readRpcObject(data);
 }
 
+export async function postWalletToSalary(
+  userId: string,
+  walletId: string,
+  reference: string,
+  amountKobo: number,
+  client: SupabaseClient = createAdminClient(),
+): Promise<LedgerTransactionResult> {
+  if (!reference.trim() || reference.length > 200) throw new Error("A valid wallet transfer reference is required.");
+  assertBalancedLedgerEntries([
+    { accountCode: `wallet:${walletId}`, accountType: "liability", direction: "debit", amountKobo },
+    { accountCode: "salary_account", accountType: "liability", direction: "credit", amountKobo },
+  ], amountKobo);
+  const { data, error } = await client.rpc("post_wallet_to_salary", {
+    p_user_id: userId,
+    p_wallet_id: walletId,
+    p_reference: reference,
+    p_amount_kobo: amountKobo,
+  });
+  if (error) throw new Error(`Could not move wallet funds: ${error.message}`);
+  return readRpcObject(data);
+}
+
 function parseBalance(value: unknown): string {
   if (typeof value === "bigint") return value.toString();
   if (typeof value === "string" && /^-?\d+$/.test(value)) return value;
@@ -173,5 +206,79 @@ export async function getUserLedgerBalances(
     const item = row as Record<string, unknown>;
     if (typeof item.account_code !== "string") throw new Error("Ledger service returned an invalid account code.");
     return { accountCode: item.account_code, balanceKobo: parseBalance(item.balance_kobo) };
+  });
+}
+
+export async function getLedgerAccountTransactions(
+  userId: string,
+  accountCode: string,
+  limit = 10,
+  client: SupabaseClient = createAdminClient(),
+): Promise<LedgerActivity[]> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Ledger history limit is invalid.");
+  const { data: account, error: accountError } = await client.from("ledger_accounts")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("account_code", accountCode)
+    .eq("currency", "NGN")
+    .maybeSingle();
+  if (accountError) throw new Error("Could not load ledger account.");
+  if (!account) return [];
+
+  const { data: entriesData, error: entriesError } = await client.from("ledger_entries")
+    .select("id,ledger_transaction_id,direction,amount_kobo,created_at")
+    .eq("ledger_account_id", account.id)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (entriesError) throw new Error("Could not load ledger account activity.");
+  const entries = (entriesData || []) as Array<{
+    id: string;
+    ledger_transaction_id: string;
+    direction: LedgerDirection;
+    amount_kobo: number | string;
+    created_at: string;
+  }>;
+  if (entries.length === 0) return [];
+
+  const ledgerIds = [...new Set(entries.map((entry) => entry.ledger_transaction_id))];
+  const { data: ledgerData, error: ledgerError } = await client.from("ledger_transactions")
+    .select("id,transaction_id,reference,description")
+    .in("id", ledgerIds);
+  if (ledgerError) throw new Error("Could not load ledger transaction references.");
+  const ledgerTransactions = (ledgerData || []) as Array<{
+    id: string;
+    transaction_id: string;
+    reference: string;
+    description: string | null;
+  }>;
+  const transactionIds = [...new Set(ledgerTransactions.map((transaction) => transaction.transaction_id))];
+  const { data: transactionData, error: transactionError } = await client.from("transactions")
+    .select("id,type,status,description,created_at")
+    .in("id", transactionIds);
+  if (transactionError) throw new Error("Could not load ledger transaction details.");
+  const transactions = (transactionData || []) as Array<{
+    id: string;
+    type: string;
+    status: string;
+    description: string | null;
+    created_at: string;
+  }>;
+  const ledgerById = new Map(ledgerTransactions.map((transaction) => [transaction.id, transaction]));
+  const transactionById = new Map(transactions.map((transaction) => [transaction.id, transaction]));
+
+  return entries.flatMap((entry) => {
+    const ledger = ledgerById.get(entry.ledger_transaction_id);
+    const transaction = ledger ? transactionById.get(ledger.transaction_id) : undefined;
+    if (!ledger || !transaction) return [];
+    return [{
+      id: entry.id,
+      reference: ledger.reference,
+      direction: entry.direction,
+      amountKobo: parseBalance(entry.amount_kobo),
+      transactionType: transaction.type,
+      status: transaction.status,
+      description: transaction.description || ledger.description,
+      createdAt: transaction.created_at || entry.created_at,
+    }];
   });
 }

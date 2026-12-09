@@ -31,6 +31,47 @@ paths:
       responses:
         "201": { description: Wallet created }
         "400": { description: Validation error }
+  /api/wallets/{id}:
+    patch:
+      summary: Edit wallet details or safely change its active/archive status
+      security: [{ SupabaseSession: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Wallet updated }
+        "404": { description: Wallet not found }
+        "409": { description: Wallet still has funds }
+  /api/wallets/{id}/transfer-to-salary:
+    post:
+      summary: Move available wallet funds to the salary account
+      security: [{ SupabaseSession: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountKobo, idempotencyKey]
+              properties:
+                amountKobo: { type: integer, minimum: 1 }
+                idempotencyKey: { type: string, minLength: 16, maxLength: 100 }
+      responses:
+        "200": { description: Funds moved idempotently }
+        "403": { description: Approved KYC required }
+        "409": { description: Insufficient funds or salary account unavailable }
+  /api/banks:
+    get:
+      summary: List Nigerian banks for beneficiary account selection
+      responses:
+        "200": { description: Paystack bank list or local fallback list }
   /api/beneficiaries:
     get:
       summary: List beneficiaries
@@ -42,6 +83,35 @@ paths:
       responses:
         "201": { description: Beneficiary saved }
         "400": { description: Validation error }
+  /api/beneficiaries/resolve:
+    post:
+      summary: Resolve and verify a Nigerian bank account
+      security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bankCode, accountNumber]
+              properties:
+                bankCode: { type: string }
+                accountNumber: { type: string, pattern: "^[0-9]{10}$" }
+      responses:
+        "200": { description: Verified account name and masked account number }
+        "422": { description: Account could not be verified }
+  /api/beneficiaries/{id}:
+    delete:
+      summary: Safely archive a beneficiary and pause its split rule
+      security: [{ SupabaseSession: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Beneficiary archived }
+        "409": { description: Pending transfer prevents archiving }
   /api/split-rules:
     get:
       summary: List split rules
@@ -53,6 +123,29 @@ paths:
       responses:
         "201": { description: Draft rule created }
         "409": { description: Destination already has a rule }
+  /api/split-rules/{id}:
+    patch:
+      summary: Update allocation details, priority, or active/paused state
+      security: [{ SupabaseSession: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Split rule updated }
+        "403": { description: Approved KYC required to activate a rule }
+        "409": { description: Destination conflict or unavailable destination }
+    delete:
+      summary: Archive a split rule while retaining execution history
+      security: [{ SupabaseSession: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Rule archived }
   /api/profile:
     patch:
       summary: Update profile and expected salary day
