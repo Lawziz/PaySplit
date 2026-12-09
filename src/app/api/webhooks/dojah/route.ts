@@ -3,6 +3,7 @@ import { encryptKycIdentifier, maskIdentifier } from "@/lib/kyc/crypto";
 import { dojahAdapter } from "@/lib/providers/kyc/dojah-adapter";
 import { paystackAdapter } from "@/lib/providers/payments/paystack-adapter";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { publishUserNotification } from "@/lib/notifications/service";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -151,6 +152,32 @@ export async function POST(request: Request) {
     return Response.json({ error: "Could not record webhook event." }, { status: 500 });
   }
 
+  const claimTime = new Date();
+  const { data: claim, error: claimError } = await admin.from("provider_events").update({
+    processing_status: "processing",
+    processing_started_at: claimTime.toISOString(),
+    processed_at: null,
+  }).eq("id", providerEventRowId)
+    .in("processing_status", ["received", "failed"])
+    .select("id")
+    .maybeSingle();
+  if (claimError) return Response.json({ error: "Could not claim webhook event processing." }, { status: 500 });
+  let eventClaimed = Boolean(claim);
+  if (!eventClaimed) {
+    const staleBefore = new Date(claimTime.getTime() - 5 * 60_000).toISOString();
+    const { data: staleClaim, error: staleClaimError } = await admin.from("provider_events").update({
+      processing_started_at: claimTime.toISOString(),
+      processed_at: null,
+    }).eq("id", providerEventRowId)
+      .eq("processing_status", "processing")
+      .lt("processing_started_at", staleBefore)
+      .select("id")
+      .maybeSingle();
+    if (staleClaimError) return Response.json({ error: "Could not claim webhook event processing." }, { status: 500 });
+    eventClaimed = Boolean(staleClaim);
+  }
+  if (!eventClaimed) return Response.json({ received: true, duplicate: true });
+
   try {
     let { data: verification, error: verificationError } = await admin.from("kyc_verifications")
       .select("id,user_id,identity_type")
@@ -227,15 +254,28 @@ export async function POST(request: Request) {
       .eq("id", verification.user_id);
     if (profileError) throw new Error("Could not update account verification status.");
     if (overallStatus === "approved") await provisionSalaryAccount(admin, verification.user_id);
+    if (overallStatus === "approved" || overallStatus === "rejected") {
+      const approved = overallStatus === "approved";
+      await publishUserNotification({
+        userId: verification.user_id,
+        eventKey: `kyc:${verification.id}:${overallStatus}`,
+        title: approved ? "Identity verification approved" : "Identity verification rejected",
+        body: approved
+          ? "Your identity and liveness checks are approved. Your PaySplit account is ready for eligible financial actions."
+          : "Your identity verification was not approved. Review the onboarding guidance and safely retry if the option is available.",
+        subject: approved ? "Your PaySplit verification is approved" : "PaySplit verification update",
+        metadata: { verification_id: verification.id, status: overallStatus, provider: "dojah" },
+      });
+    }
 
     const { error: processedError } = await admin.from("provider_events")
-      .update({ processing_status: "processed", processed_at: now })
+      .update({ processing_status: "processed", processing_started_at: null, processed_at: now })
       .eq("id", providerEventRowId);
     if (processedError) throw new Error("Could not mark webhook event as processed.");
     return Response.json({ received: true, status: overallStatus });
   } catch {
     await admin.from("provider_events")
-      .update({ processing_status: "failed" })
+      .update({ processing_status: "failed", processing_started_at: null })
       .eq("id", providerEventRowId);
     return Response.json({ error: "Webhook verification could not be completed. The provider may retry this event." }, { status: 500 });
   }

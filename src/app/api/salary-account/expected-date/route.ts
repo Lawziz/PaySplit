@@ -1,19 +1,8 @@
 import { z } from "zod";
 import { apiUser, badRequest } from "@/app/api/_utils";
+import { nextExpectedSalaryDate } from "@/lib/domain/pay-cycle";
 
 const schema = z.object({ expectedSalaryDay: z.coerce.number().int().min(1).max(31) });
-
-function nextExpectedDate(day: number, now = new Date()): string {
-  const year = now.getUTCFullYear();
-  const month = now.getUTCMonth();
-  const thisMonthDay = Math.min(day, new Date(Date.UTC(year, month + 1, 0)).getUTCDate());
-  let date = new Date(Date.UTC(year, month, thisMonthDay));
-  if (date < new Date(Date.UTC(year, month, now.getUTCDate()))) {
-    const nextMonth = month + 1;
-    date = new Date(Date.UTC(year, nextMonth, Math.min(day, new Date(Date.UTC(year, nextMonth + 1, 0)).getUTCDate())));
-  }
-  return date.toISOString().slice(0, 10);
-}
 
 async function saveExpectedSalaryDay(request: Request) {
   const auth = await apiUser();
@@ -29,7 +18,7 @@ async function saveExpectedSalaryDay(request: Request) {
   if (error || !profile) return badRequest("We could not save your expected salary day.", 500);
   return Response.json({
     expected_salary_day: profile.expected_salary_day,
-    next_expected_date: nextExpectedDate(profile.expected_salary_day),
+    next_expected_date: nextExpectedSalaryDate(profile.expected_salary_day),
   });
 }
 

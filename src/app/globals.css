@@ -20,8 +20,9 @@ a { color: inherit; text-decoration: none; }
   border-radius: 18px;
 }
 .input {
-  width: 100%; border: 1px solid #2a3850; background: #0b1322;
-  color: #f4f7fb; border-radius: 11px; padding: 12px 14px; outline: none;
+  width: 100%; border: 1px solid #2a3850;
+  @apply bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100;
+  border-radius: 11px; padding: 12px 14px; outline: none;
 }
 .input:focus { border-color: #2997f3; box-shadow: 0 0 0 3px rgba(41,151,243,.13); }
 .btn-primary {

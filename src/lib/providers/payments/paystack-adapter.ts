@@ -272,8 +272,19 @@ export const paystackAdapter: PaymentProvider = {
   },
 
   async verifyTransfer(reference: string): Promise<TransferResult> {
-    const data = await paystackRequest<{ reference: string; transfer_code: string; status: string }>(`/transfer/verify/${encodeURIComponent(reference)}`);
-    return { reference: data.reference, providerReference: data.transfer_code, status: transferStatus(data.status) };
+    const data = await paystackRequest<{
+      reference: string;
+      transfer_code: string;
+      status: string;
+      message?: string | null;
+    }>(`/transfer/verify/${encodeURIComponent(reference)}`);
+    const status = transferStatus(data.status);
+    return {
+      reference: data.reference,
+      providerReference: data.transfer_code,
+      status,
+      failureReason: status === "failed" ? data.message || null : null,
+    };
   },
 
   async handleWebhook(rawBody: string, headers: ProviderHeaders): Promise<unknown> {

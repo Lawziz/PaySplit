@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { normalizeCountryCode } from "@/lib/phone";
 
 type Profile = { country?: string | null; phone?: string | null; expected_salary_day?: number | null; kyc_status?: string | null };
 type Verification = {
@@ -51,9 +52,10 @@ const statusLabels: Record<string, string> = {
 const retryableStatuses = new Set(["rejected", "action_required", "reverification_required"]);
 
 export function KycOnboarding({ profile, latestVerification }: { profile: Profile | null; latestVerification: Verification | null }) {
-  const [step, setStep] = useState(profile?.country && profile.phone ? 2 : 1);
-  const [country, setCountry] = useState(profile?.country || "NG");
-  const [phone, setPhone] = useState(profile?.phone || "");
+  const profileCountry = profile?.country ? normalizeCountryCode(profile.country) : "NG";
+  const [step, setStep] = useState(profileCountry && profile?.phone ? 2 : 1);
+  const [country, setCountry] = useState(profileCountry);
+  const [phone, setPhone] = useState(profile?.phone?.replace(/^\+234/, "") || "");
   const [salaryDay, setSalaryDay] = useState(profile?.expected_salary_day?.toString() || "");
   const [identityType, setIdentityType] = useState<"bvn" | "nin">(latestVerification?.identity_type || "bvn");
   const [identifier, setIdentifier] = useState("");
@@ -291,22 +293,22 @@ export function KycOnboarding({ profile, latestVerification }: { profile: Profil
           : step === 1
             ? <form onSubmit={saveProfile} className="space-y-5">
               <div><h3 className="text-sm font-semibold">Profile Basics</h3><p className="mt-1 text-xs leading-5 text-slate-500">Country and phone number are required before identity verification.</p></div>
-              <label className="block text-xs font-medium text-slate-700">Mobile Phone Number<div className="mt-2 flex overflow-hidden rounded-xl border border-slate-200"><span className="flex items-center border-r border-slate-200 bg-slate-50 px-3 text-sm text-slate-600">{selectedCountry?.dial || "+234"}</span><input value={phone} onChange={(event) => setPhone(event.target.value)} required minLength={7} maxLength={24} className="min-w-0 flex-1 px-3 py-3 text-sm outline-none" placeholder="803 456 7890" /></div></label>
-              <label className="block text-xs font-medium text-slate-700">Residence Country<select value={country} onChange={(event) => setCountry(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none">{countries.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
-              <label className="block text-xs font-medium text-slate-700">Expected salary day (1–31)<input type="number" min="1" max="31" value={salaryDay} onChange={(event) => setSalaryDay(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none" placeholder="e.g. 25" /></label>
+              <label className="block text-xs font-medium text-slate-700">Mobile Phone Number<div className="mt-2 flex overflow-hidden rounded-xl border border-slate-200"><span className="flex items-center border-r border-slate-200 bg-slate-50 px-3 text-sm text-slate-600">{selectedCountry?.dial || "+234"}</span><input value={phone} onChange={(event) => setPhone(event.target.value)} required maxLength={32} className="min-w-0 flex-1 bg-white px-3 py-3 text-sm text-slate-900 outline-none dark:bg-slate-900 dark:text-slate-100" placeholder="706 892 4815" /></div></label>
+              <label className="block text-xs font-medium text-slate-700">Residence Country<select value={country} onChange={(event) => setCountry(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-900 outline-none dark:bg-slate-900 dark:text-slate-100">{countries.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+              <label className="block text-xs font-medium text-slate-700">Expected salary day (1–31)<input type="number" min="1" max="31" value={salaryDay} onChange={(event) => setSalaryDay(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-900 outline-none dark:bg-slate-900 dark:text-slate-100" placeholder="e.g. 25" /></label>
               <Feedback error={error} message={message} />
               <button disabled={busy} className="w-full rounded-xl bg-sky-500 py-3 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Continue"}</button>
             </form>
             : <div className="space-y-5">
               <div><h3 className="text-sm font-semibold">Identity and Liveness Verification</h3><p className="mt-1 text-xs leading-5 text-slate-500">Choose one Nigerian identity type. Dojah will capture the selected BVN or NIN, perform liveness checks and face matching.</p></div>
               {country !== "NG" && <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">International verification is not configured for this country yet.</p>}
-              <label className="block text-xs font-medium text-slate-700">Identity type<select disabled={Boolean(session) || status === "in_progress"} value={identityType} onChange={(event) => setIdentityType(event.target.value as "bvn" | "nin")} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm disabled:bg-slate-100"><option value="bvn">BVN</option><option value="nin">NIN</option></select></label>
+              <label className="block text-xs font-medium text-slate-700">Identity type<select disabled={Boolean(session) || status === "in_progress"} value={identityType} onChange={(event) => setIdentityType(event.target.value as "bvn" | "nin")} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-900 dark:bg-slate-900 dark:text-slate-100 disabled:bg-slate-100"><option value="bvn">BVN</option><option value="nin">NIN</option></select></label>
               <label className="flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-1 h-4 w-4 accent-sky-500" /><span>I consent to PaySplit securely submitting my selected {identityType.toUpperCase()} to verify identity, liveness and face match.</span></label>
               {session && <p className="rounded-lg bg-sky-50 p-3 text-xs text-sky-800">Verification reference: {session.reference_id}</p>}
               {widgetStarted && <div className="rounded-xl border border-slate-200 p-4"><p className="text-sm font-medium">Dojah EasyOnboard</p><p className="mt-1 text-xs text-slate-500">If the widget was closed before submitting, you can reopen it using the same verification reference.</p><button type="button" onClick={() => session && void launchWidget(session).catch((reason) => setError(reason instanceof Error ? reason.message : "Widget could not be opened."))} className="mt-3 w-full rounded-xl border border-sky-500 py-3 text-sm font-semibold text-sky-700">Open verification widget</button></div>}
               {session?.fallback_mode && step === 3 && <form onSubmit={submitFallbackIdentity} className="space-y-4 rounded-xl border border-slate-200 p-4">
                 <p className="text-xs text-slate-600">Sandbox fallback: submit one identity number, then complete a selfie face-match step. Final approval still requires provider-confirmed liveness.</p>
-                <label className="block text-xs font-medium text-slate-700">{identityType.toUpperCase()}<input value={identifier} onChange={(event) => setIdentifier(event.target.value.replace(/\D/g, "").slice(0, 11))} inputMode="numeric" autoComplete="off" required minLength={11} maxLength={11} pattern="[0-9]{11}" className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-3 text-sm tracking-widest" placeholder="Enter 11 digits" /></label>
+                <label className="block text-xs font-medium text-slate-700">{identityType.toUpperCase()}<input value={identifier} onChange={(event) => setIdentifier(event.target.value.replace(/\D/g, "").slice(0, 11))} inputMode="numeric" autoComplete="off" required minLength={11} maxLength={11} pattern="[0-9]{11}" className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-900 tracking-widest dark:bg-slate-900 dark:text-slate-100" placeholder="Enter 11 digits" /></label>
                 <button disabled={busy} className="w-full rounded-xl bg-sky-500 py-3 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Checking…" : "Verify selected identity"}</button>
               </form>}
               {session?.fallback_mode && step === 4 && <div className="space-y-4 rounded-xl border border-slate-200 p-4">

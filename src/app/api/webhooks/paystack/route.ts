@@ -4,6 +4,8 @@ import { paystackAdapter } from "@/lib/providers/payments/paystack-adapter";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { postLedgerTransaction } from "@/lib/domain/ledger";
 import { runSplitExecution, reconcileSplitTransfer } from "@/lib/domain/split-executor";
+import { publishUserNotification } from "@/lib/notifications/service";
+import { formatNaira } from "@/lib/money";
 
 type PaystackEvent = {
   event: string;
@@ -35,6 +37,7 @@ function signatureIsValid(rawBody: string, signature: string, secret: string): b
 async function updateEvent(admin: ReturnType<typeof createAdminClient>, eventId: string, status: string) {
   const { error } = await admin.from("provider_events").update({
     processing_status: status,
+    processing_started_at: null,
     processed_at: new Date().toISOString(),
   }).eq("provider", "paystack").eq("provider_event_id", eventId);
   if (error) throw new Error("Could not update Paystack event status.");
@@ -128,6 +131,19 @@ async function processSalaryPayment(
       salaryPaymentId: salaryPayment.id,
     }, { admin, paymentProvider: paystackAdapter });
   }
+  await publishUserNotification({
+    userId: salaryAccount.user_id,
+    eventKey: `salary-pay-in:${salaryPayment.id}:confirmed`,
+    title: "Salary payment confirmed",
+    body: `${formatNaira(verified.amountKobo)} has been confirmed in your salary account.`,
+    subject: "Your PaySplit salary payment is confirmed",
+    metadata: {
+      salary_payment_id: salaryPayment.id,
+      provider_reference: verified.reference,
+      amount_kobo: verified.amountKobo,
+      currency: verified.currency,
+    },
+  });
   return true;
 }
 
@@ -152,6 +168,7 @@ async function processTransfer(
     transferReference: reference,
     status,
     providerReference: verified.providerReference,
+    failureReason: typeof event.data.message === "string" ? event.data.message : verified.failureReason,
     admin,
   });
 }
@@ -199,8 +216,45 @@ export async function POST(request: Request) {
     processing_status: "received",
     payload: safePayload,
   });
-  if (insertError?.code === "23505") return NextResponse.json({ received: true, duplicate: true });
-  if (insertError) return NextResponse.json({ error: "Could not record webhook event." }, { status: 500 });
+  if (insertError?.code === "23505") {
+    const { data: prior, error: priorError } = await admin.from("provider_events")
+      .select("processing_status")
+      .eq("provider", "paystack")
+      .eq("provider_event_id", providerEventId)
+      .maybeSingle();
+    if (priorError || !prior) return NextResponse.json({ error: "Could not check webhook event status." }, { status: 500 });
+    if (prior.processing_status === "processed" || prior.processing_status === "ignored") {
+      return NextResponse.json({ received: true, duplicate: true });
+    }
+  } else if (insertError) {
+    return NextResponse.json({ error: "Could not record webhook event." }, { status: 500 });
+  }
+
+  const claimTime = new Date();
+  const { data: claim, error: claimError } = await admin.from("provider_events").update({
+    processing_status: "processing",
+    processing_started_at: claimTime.toISOString(),
+    processed_at: null,
+  }).eq("provider", "paystack").eq("provider_event_id", providerEventId)
+    .in("processing_status", ["received", "failed"])
+    .select("id")
+    .maybeSingle();
+  if (claimError) return NextResponse.json({ error: "Could not claim webhook event processing." }, { status: 500 });
+  let eventClaimed = Boolean(claim);
+  if (!eventClaimed) {
+    const staleBefore = new Date(claimTime.getTime() - 5 * 60_000).toISOString();
+    const { data: staleClaim, error: staleClaimError } = await admin.from("provider_events").update({
+      processing_started_at: claimTime.toISOString(),
+      processed_at: null,
+    }).eq("provider", "paystack").eq("provider_event_id", providerEventId)
+      .eq("processing_status", "processing")
+      .lt("processing_started_at", staleBefore)
+      .select("id")
+      .maybeSingle();
+    if (staleClaimError) return NextResponse.json({ error: "Could not claim webhook event processing." }, { status: 500 });
+    eventClaimed = Boolean(staleClaim);
+  }
+  if (!eventClaimed) return NextResponse.json({ received: true, duplicate: true });
 
   try {
     if (event.event === "charge.success") {

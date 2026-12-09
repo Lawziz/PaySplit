@@ -9,9 +9,11 @@ import {
   postLedgerTransaction,
 } from "@/lib/domain/ledger";
 import { calculateSplit, type AllocationRule, type SplitPreview } from "@/lib/domain/split-engine";
+import { formatNaira } from "@/lib/money";
+import { publishUserNotification } from "@/lib/notifications/service";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
-type ExecutionType = "automatic" | "manual";
+type ExecutionType = "automatic" | "manual" | "scheduled";
 type ExecutionStatus = "success" | "partially_completed" | "pending" | "failed";
 
 type RuleRow = {
@@ -339,6 +341,7 @@ async function updateTransferState(
   status: "pending" | "success" | "failed",
   providerReference?: string | null,
   failureTransactionStatus: "failed" | "reversed" = "reversed",
+  failureReason?: string | null,
 ): Promise<void> {
   const amountKobo = status === "failed" ? 0 : minorUnits(item.requested_kobo, "Transfer allocation", false);
   const { error: itemError } = await admin.from("split_execution_items").update({
@@ -347,7 +350,7 @@ async function updateTransferState(
     provider_reference: providerReference ?? item.provider_reference,
     reconciled_at: status === "pending" ? null : new Date().toISOString(),
     reason: status === "failed"
-      ? "Provider transfer failed or was reversed."
+      ? safeFailureReason(failureReason) || "Paystack reported a failed or reversed transfer."
       : status === "pending"
         ? "Provider confirmation is pending."
         : null,
@@ -366,6 +369,17 @@ async function updateTransferState(
     }).eq("id", item.transaction_id);
     if (error) throw new Error("Could not reconcile transfer transaction status.");
   }
+}
+
+function safeFailureReason(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const reason = value
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\d{6,}/g, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
+  return reason || null;
 }
 
 async function recalculateExecution(
@@ -404,13 +418,39 @@ async function recalculateExecution(
     .eq("id", executionId)
     .single();
   if (executionError || !execution) throw new Error("Could not load finalized split execution.");
-  return {
+  const result = {
     executionId,
     status,
     originalSalaryKobo: minorUnits(execution.original_salary_kobo, "Original salary"),
     totalAllocatedKobo,
     remainingKobo,
   };
+  if (status !== "pending") {
+    const title = status === "success"
+      ? "Split execution completed"
+      : status === "partially_completed"
+        ? "Split execution partially completed"
+        : "Split execution failed";
+    const body = status === "success"
+      ? `${formatNaira(totalAllocatedKobo)} was allocated according to your active rules.`
+      : status === "partially_completed"
+        ? `${formatNaira(totalAllocatedKobo)} was allocated. One or more rules could not be completed.`
+        : "No split allocations were completed. Review your active rules and available funds before trying again.";
+    await publishUserNotification({
+      userId,
+      eventKey: `split-execution:${executionId}:${status}`,
+      title,
+      body,
+      subject: title,
+      metadata: {
+        execution_id: executionId,
+        status,
+        allocated_kobo: totalAllocatedKobo,
+        remaining_kobo: remainingKobo,
+      },
+    });
+  }
+  return result;
 }
 
 async function processBeneficiaryTransfer(
@@ -429,6 +469,7 @@ async function processBeneficiaryTransfer(
           transferReference: item.transfer_reference,
           status: verified.status,
           providerReference: verified.providerReference,
+          failureReason: verified.failureReason,
           admin,
         });
         return;
@@ -477,6 +518,7 @@ async function processBeneficiaryTransfer(
         transferReference: transfer.reference,
         status: transfer.status,
         providerReference: transfer.providerReference,
+        failureReason: transfer.failureReason,
         admin,
       });
     } else {
@@ -550,12 +592,12 @@ export async function runSplitExecution(
     throw new Error("Manual split executions cannot be tied to a single salary payment.");
   }
 
-  if (input.executionType === "manual" && !input.idempotencyKey) {
-    throw new Error("Manual split execution requires an idempotency key.");
+  if ((input.executionType === "manual" || input.executionType === "scheduled") && !input.idempotencyKey) {
+    throw new Error("Manual and scheduled split executions require an idempotency key.");
   }
   const executionReference = input.executionType === "automatic"
     ? `salary:${salaryPaymentId}`
-    : `manual:${input.userId}:${input.idempotencyKey}`;
+    : `${input.executionType}:${input.userId}:${input.idempotencyKey}`;
   const prior = await findExecution(admin, executionReference);
   if (prior && prior.user_id !== input.userId) throw new Error("Split execution reference belongs to another user.");
   if (prior && prior.status !== "pending") {
@@ -638,6 +680,7 @@ export async function reconcileSplitTransfer(input: {
   transferReference: string;
   status: TransferStatus | "reversed";
   providerReference?: string | null;
+  failureReason?: string | null;
   admin?: AdminClient;
 }): Promise<void> {
   const admin = input.admin || createAdminClient();
@@ -677,8 +720,31 @@ export async function reconcileSplitTransfer(input: {
       targetStatus,
       input.providerReference,
       input.status === "reversed" ? "reversed" : "failed",
+      input.failureReason,
     );
   }
-  await recalculateExecution(admin, executionItems.execution_id, userId, false);
+  const executionResult = await recalculateExecution(admin, executionItems.execution_id, userId, false);
+  if (targetStatus === "success" || targetStatus === "failed") {
+    const succeeded = targetStatus === "success";
+    const failureReason = safeFailureReason(input.failureReason);
+    await publishUserNotification({
+      userId,
+      eventKey: `beneficiary-transfer:${executionItems.id}:${targetStatus}`,
+      title: succeeded ? "Beneficiary transfer completed" : "Beneficiary transfer failed",
+      body: succeeded
+        ? `${formatNaira(minorUnits(executionItems.requested_kobo, "Transfer amount", false))} was sent successfully to your beneficiary.`
+        : `The beneficiary transfer failed or was reversed${failureReason ? `: ${failureReason}.` : "."} The reserved amount was returned to your salary account. Review the beneficiary bank details and retry the split when ready.`,
+      subject: succeeded ? "Your PaySplit transfer completed" : "PaySplit transfer needs attention",
+      metadata: {
+        split_execution_id: executionItems.execution_id,
+        split_execution_item_id: executionItems.id,
+        status: targetStatus,
+        amount_kobo: minorUnits(executionItems.requested_kobo, "Transfer amount", false),
+        provider_reference: input.providerReference || executionItems.provider_reference,
+        failure_reason: succeeded ? null : failureReason || "Paystack reported a failed or reversed transfer.",
+        execution_status: executionResult.status,
+      },
+    });
+  }
 }
 

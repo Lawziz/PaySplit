@@ -118,6 +118,7 @@ export interface TransferResult {
   reference: string;
   providerReference: string;
   status: TransferStatus;
+  failureReason?: string | null;
 }
 
 export interface PaymentProvider {
