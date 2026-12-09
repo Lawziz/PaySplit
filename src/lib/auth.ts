@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function requireUser() {
   const supabase = await createClient();
@@ -8,10 +9,23 @@ export async function requireUser() {
   return { supabase, user };
 }
 
-export async function requireAdmin() {
+export class AdminForbiddenError extends Error {
+  readonly status = 403;
+
+  constructor() {
+    super("Administrator access is required.");
+    this.name = "AdminForbiddenError";
+  }
+}
+
+export async function requireAdmin(userId: string) {
   const { supabase, user } = await requireUser();
-  const { data: profile } = await supabase
+  if (!userId || user.id !== userId) throw new AdminForbiddenError();
+
+  const admin = createAdminClient();
+  const { data: profile, error } = await admin
     .from("profiles").select("role").eq("id", user.id).single();
-  if (profile?.role !== "admin") redirect("/dashboard");
-  return { supabase, user };
+  if (error) throw new Error("Could not verify administrator role.");
+  if (profile?.role !== "admin") throw new AdminForbiddenError();
+  return { supabase, user, admin };
 }

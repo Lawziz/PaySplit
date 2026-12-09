@@ -8,3 +8,5 @@ coverage
 .vercel
 .DS_Store
 *.log
+.Paysplit_figma
+.PaySplit_PRD.docx

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { normalizeCountryCode } from "@/lib/phone";
+import { normalizeDojahWidgetId } from "@/lib/kyc/dojah-widget";
 
 type Profile = { country?: string | null; phone?: string | null; expected_salary_day?: number | null; kyc_status?: string | null };
 type Verification = {
@@ -24,19 +25,82 @@ type WidgetSession = {
 };
 type DojahWidgetOptions = {
   app_id: string;
-  public_key: string;
+  p_key: string;
   type: string;
-  config: { widget_id: string; reference_id: string; identity_type: "bvn" | "nin"; user_data: Record<string, string> };
+  config: { widget_id: string };
+  reference_id: string;
+  user_data: Record<string, string>;
   onSuccess: (result: unknown) => void;
   onError: (error: unknown) => void;
   onClose: () => void;
 };
-type DojahWidget = { open?: () => void; launch?: () => void };
+type DojahWidget = { setup: () => void; open: () => void };
 
 declare global {
   interface Window {
-    Dojah?: new (options: DojahWidgetOptions) => DojahWidget;
+    Connect?: new (options: DojahWidgetOptions) => DojahWidget;
   }
+}
+
+let dojahSdkLoading: Promise<void> | null = null;
+
+function loadDojahSdk(): Promise<void> {
+  if (typeof window === "undefined") return Promise.reject(new Error("The Dojah widget can only load in a browser."));
+  if (window.Connect) return Promise.resolve();
+  if (dojahSdkLoading) return dojahSdkLoading;
+
+  dojahSdkLoading = new Promise<void>((resolve, reject) => {
+    let script = document.querySelector<HTMLScriptElement>("script[data-dojah-easyonboard]");
+    let settled = false;
+    let timeout = 0;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      if (error) {
+        script?.remove();
+        reject(error);
+      }
+      else resolve();
+    };
+    const onLoad = () => {
+      if (script) script.dataset.loaded = "true";
+      if (typeof window.Connect === "function") finish();
+      else finish(new Error("The Dojah SDK loaded but its Connect widget is unavailable."));
+    };
+    const onError = () => {
+      if (script) script.dataset.loadError = "true";
+      finish(new Error("The Dojah verification widget could not be loaded."));
+    };
+
+    if (script?.dataset.loadError === "true") {
+      finish(new Error("The Dojah verification widget could not be loaded."));
+      return;
+    }
+    if (script?.dataset.loaded === "true") {
+      finish(new Error("The Dojah SDK loaded but its Connect widget is unavailable."));
+      return;
+    }
+
+    timeout = window.setTimeout(
+      () => finish(new Error("Timed out while loading the Dojah verification widget.")),
+      15000,
+    );
+    if (!script) {
+      script = document.createElement("script");
+      script.src = "https://widget.dojah.io/widget.js";
+      script.async = true;
+      script.dataset.dojahEasyonboard = "true";
+    }
+    script.addEventListener("load", onLoad, { once: true });
+    script.addEventListener("error", onError, { once: true });
+    if (!script.isConnected) document.head.appendChild(script);
+  }).catch((error: unknown) => {
+    dojahSdkLoading = null;
+    throw error;
+  });
+
+  return dojahSdkLoading;
 }
 
 const countries = [{ value: "NG", label: "Nigeria", dial: "+234" }, { value: "GH", label: "Ghana", dial: "+233" }, { value: "KE", label: "Kenya", dial: "+254" }];
@@ -148,51 +212,24 @@ export function KycOnboarding({ profile, latestVerification }: { profile: Profil
   }
 
   async function launchWidget(widgetSession: WidgetSession) {
-    const loadWidget = () => new Promise<void>((resolve, reject) => {
-      if (window.Dojah) { resolve(); return; }
-      let script = document.querySelector<HTMLScriptElement>("script[data-dojah-easyonboard]");
-      if (!script) {
-        script = document.createElement("script");
-        script.src = "https://widget.dojah.io/widget.js";
-        script.async = true;
-        script.dataset.dojahEasyonboard = "true";
-        script.addEventListener("load", () => {
-          if (script) script.dataset.loaded = "true";
-          resolve();
-        }, { once: true });
-        script.addEventListener("error", () => {
-          if (script) script.dataset.loadError = "true";
-          reject(new Error("The Dojah verification widget could not be loaded."));
-        }, { once: true });
-        document.head.appendChild(script);
-        return;
-      }
-      if (script.dataset.loaded === "true") { reject(new Error("The Dojah verification widget is unavailable.")); return; }
-      if (script.dataset.loadError === "true") { reject(new Error("The Dojah verification widget could not be loaded.")); return; }
-      script.addEventListener("load", () => resolve(), { once: true });
-      script.addEventListener("error", () => {
-        if (script) script.dataset.loadError = "true";
-        reject(new Error("The Dojah verification widget could not be loaded."));
-      }, { once: true });
-    });
-
-    await loadWidget();
-    if (!window.Dojah) throw new Error("The Dojah verification widget is unavailable.");
-    const widget = new window.Dojah({
+    await loadDojahSdk();
+    if (typeof window === "undefined" || !window.Connect) {
+      throw new Error("The Dojah verification widget is unavailable.");
+    }
+    const widgetId = normalizeDojahWidgetId(widgetSession.widget_id);
+    if (!widgetId) throw new Error("The Dojah widget ID is not configured.");
+    const connect = new window.Connect({
       app_id: widgetSession.app_id,
-      public_key: widgetSession.public_key,
+      p_key: widgetSession.public_key,
       type: "custom",
-      config: {
-        widget_id: widgetSession.widget_id,
-        reference_id: widgetSession.reference_id,
-        identity_type: identityType,
-        user_data: {
-          email: widgetSession.user.email,
-          first_name: widgetSession.user.first_name,
-          last_name: widgetSession.user.last_name,
-          phone: widgetSession.user.phone,
-          country: widgetSession.user.country,
-        },
+      config: { widget_id: widgetId },
+      reference_id: widgetSession.reference_id,
+      user_data: {
+        email: widgetSession.user.email,
+        first_name: widgetSession.user.first_name,
+        last_name: widgetSession.user.last_name,
+        phone: widgetSession.user.phone,
+        country: widgetSession.user.country,
       },
       onSuccess: () => {
         setMessage("Verification submitted. We are checking the provider-confirmed result.");
@@ -201,8 +238,8 @@ export function KycOnboarding({ profile, latestVerification }: { profile: Profil
       onError: () => setError("The verification widget could not complete. You can retry safely."),
       onClose: () => setMessage("Verification was closed. Your status will update if the provider received your submission."),
     });
-    if (widget.open) widget.open();
-    else widget.launch?.();
+    connect.setup();
+    connect.open();
   }
 
   async function submitFallbackIdentity(event: React.FormEvent<HTMLFormElement>) {

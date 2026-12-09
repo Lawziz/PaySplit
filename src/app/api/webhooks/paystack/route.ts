@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { paystackAdapter } from "@/lib/providers/payments/paystack-adapter";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -6,6 +5,8 @@ import { postLedgerTransaction } from "@/lib/domain/ledger";
 import { runSplitExecution, reconcileSplitTransfer } from "@/lib/domain/split-executor";
 import { publishUserNotification } from "@/lib/notifications/service";
 import { formatNaira } from "@/lib/money";
+import { isValidPaystackSignature } from "@/lib/webhooks/paystack-signature";
+import { shouldAcknowledgeDuplicateProviderEvent } from "@/lib/webhooks/provider-events";
 
 type PaystackEvent = {
   event: string;
@@ -25,13 +26,6 @@ function referenceValue(value: unknown): string | null {
   if (typeof value === "string" && value.trim()) return value;
   if (typeof value === "number" && Number.isSafeInteger(value)) return String(value);
   return null;
-}
-
-function signatureIsValid(rawBody: string, signature: string, secret: string): boolean {
-  const expected = createHmac("sha512", secret).update(rawBody).digest("hex");
-  const receivedBytes = Buffer.from(signature);
-  const expectedBytes = Buffer.from(expected);
-  return receivedBytes.length === expectedBytes.length && timingSafeEqual(receivedBytes, expectedBytes);
 }
 
 async function updateEvent(admin: ReturnType<typeof createAdminClient>, eventId: string, status: string) {
@@ -179,7 +173,7 @@ export async function POST(request: Request) {
 
   const rawBody = await request.text();
   const signature = request.headers.get("x-paystack-signature");
-  if (!signature || !signatureIsValid(rawBody, signature, secret)) {
+  if (!signature || !isValidPaystackSignature(rawBody, signature, secret)) {
     return NextResponse.json({ error: "Invalid webhook signature." }, { status: 401 });
   }
 
@@ -223,7 +217,7 @@ export async function POST(request: Request) {
       .eq("provider_event_id", providerEventId)
       .maybeSingle();
     if (priorError || !prior) return NextResponse.json({ error: "Could not check webhook event status." }, { status: 500 });
-    if (prior.processing_status === "processed" || prior.processing_status === "ignored") {
+    if (shouldAcknowledgeDuplicateProviderEvent(prior.processing_status)) {
       return NextResponse.json({ received: true, duplicate: true });
     }
   } else if (insertError) {

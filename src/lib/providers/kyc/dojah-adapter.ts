@@ -2,9 +2,9 @@ import "server-only";
 import type {
   VerificationProvider,
   VerificationResult,
-  VerificationStatus,
   VerificationStartInput,
 } from "@/lib/providers/types";
+import { isDojahPassed, normalizeDojahVerificationResult } from "@/lib/kyc/dojah-verification";
 
 export type IdentityKind = "bvn" | "nin";
 export type DojahResult = { ok: boolean; pending: boolean; message: string; entity?: Record<string, unknown>; livenessVerified?: boolean };
@@ -13,7 +13,8 @@ function config() {
   const secret = process.env.DOJAH_SECRET_KEY;
   const appId = process.env.DOJAH_APP_ID;
   if (!secret || !appId) throw new Error("Identity verification is temporarily unavailable. Please try again later.");
-  const base = process.env.DOJAH_BASE_URL || (process.env.DOJAH_ENVIRONMENT === "sandbox" ? "https://sandbox.dojah.io" : "https://api.dojah.io");
+  const isSandbox = process.env.DOJAH_ENVIRONMENT?.toLowerCase() === "sandbox";
+  const base = process.env.DOJAH_BASE_URL || (isSandbox ? "https://sandbox.dojah.io" : "https://api.dojah.io");
   return { secret, appId, base };
 }
 
@@ -28,65 +29,6 @@ function friendlyProviderError(status: number, body: unknown) {
   if (status >= 500 || status === 424) return "The identity service is temporarily unavailable. Your details have not been approved. Please try again shortly.";
   if (providerMessage.includes("not found")) return "We could not find a matching identity record. Check the number and try again.";
   return "We could not verify those details. Check the information or contact support.";
-}
-
-function isPassed(value: unknown): boolean {
-  if (value === true) return true;
-  if (typeof value !== "string") return false;
-  return ["pass", "passed", "success", "successful", "approved", "verified", "complete", "completed"].includes(value.trim().toLowerCase());
-}
-
-function nestedRecord(value: unknown, key: string): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const result = (value as Record<string, unknown>)[key];
-  return result && typeof result === "object" && !Array.isArray(result)
-    ? result as Record<string, unknown>
-    : undefined;
-}
-
-function verificationResult(referenceId: string, body: unknown): VerificationResult {
-  const root = body && typeof body === "object" ? body as Record<string, unknown> : {};
-  const entity = root.entity ?? root.data ?? root;
-  const identity = nestedRecord(entity, "identity") ?? nestedRecord(entity, "identity_check");
-  const liveness = nestedRecord(entity, "liveness") ?? nestedRecord(entity, "liveness_check");
-  const identityValue = root.identity_verified ?? root.identity_status ?? identity?.verified ?? identity?.status ?? identity?.result;
-  const livenessValue = root.liveness_verified ?? root.liveness_status ?? liveness?.verified ?? liveness?.status ?? liveness?.result;
-  const identityVerified = isPassed(identityValue);
-  const livenessVerified = isPassed(livenessValue);
-  const explicitFailure = [identityValue, livenessValue].some((value) =>
-    typeof value === "string" && ["failed", "rejected", "mismatch", "declined"].includes(value.trim().toLowerCase()),
-  );
-  const statusValue = String(root.status ?? (entity as Record<string, unknown> | undefined)?.status ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, "_");
-  let status: VerificationStatus = "in_progress";
-  if (identityVerified && livenessVerified) status = "approved";
-  else if (explicitFailure || ["rejected", "failed", "declined"].includes(statusValue)) status = "rejected";
-  else if (["action_required", "requires_action"].includes(statusValue)) status = "action_required";
-  else if (["reverification_required", "reverify"].includes(statusValue)) status = "reverification_required";
-  else if (statusValue === "not_started") status = "not_started";
-  else if (["pending_review", "review"].includes(statusValue)) status = "pending_review";
-
-  const record = entity && typeof entity === "object" ? entity as Record<string, unknown> : {};
-  const identityData = nestedRecord(record, "identity_data") ?? record;
-  const identityType = String(identityData.identity_type ?? identityData.identityType ?? "").toLowerCase();
-  const identifier = identityData.bvn ?? identityData.nin ?? identityData.identifier;
-  return {
-    referenceId,
-    status,
-    identityVerified,
-    livenessVerified,
-    ...(identityType === "bvn" || identityType === "nin"
-      ? { identityType }
-      : typeof identityData.bvn === "string"
-        ? { identityType: "bvn" as const }
-        : typeof identityData.nin === "string"
-          ? { identityType: "nin" as const }
-          : {}),
-    ...(typeof identifier === "string" ? { identifier: identifier.replace(/\s|-/g, "") } : {}),
-    ...(typeof root.failure_code === "string" ? { failureCode: root.failure_code } : {}),
-  };
 }
 
 async function providerRequest(path: string, init?: RequestInit): Promise<Response> {
@@ -150,12 +92,12 @@ export async function verifyFace(kind: IdentityKind, identifier: string, selfieB
   if (explicitMatch !== true && Number.isNaN(score)) {
     return { ok: false, pending: true, message: "Your selfie was received, but the provider did not return a final face-match decision. Your verification is pending review." };
   }
-  const liveness = entity.liveness_verified ?? entity.liveness_passed ?? entity.liveness;
+  const liveness = entity.liveness_verified ?? entity.liveness_passed ?? entity.active_liveness ?? entity.liveness;
   return {
     ok: true,
     pending: false,
     message: "Your selfie matches the identity record.",
-    livenessVerified: isPassed(liveness),
+    livenessVerified: isDojahPassed(liveness),
   };
 }
 
@@ -169,12 +111,15 @@ export const dojahAdapter: VerificationProvider = {
   },
 
   async getStatus(referenceId: string): Promise<VerificationResult> {
-    const url = new URL(process.env.DOJAH_STATUS_PATH || "/api/v1/kyc/status", config().base);
+    const statusPath = process.env.DOJAH_ENVIRONMENT?.toLowerCase() === "sandbox"
+      ? "/api/v1/kyc/verification"
+      : process.env.DOJAH_STATUS_PATH || "/api/v1/kyc/verification";
+    const url = new URL(statusPath, config().base);
     url.searchParams.set("reference_id", referenceId);
     const response = await providerRequest(`${url.pathname}${url.search}`);
     const body: unknown = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(friendlyProviderError(response.status, body));
-    return verificationResult(referenceId, body);
+    return normalizeDojahVerificationResult(referenceId, body);
   },
 
   async handleWebhook(rawBody: string) {

@@ -1,9 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { encryptKycIdentifier, maskIdentifier } from "@/lib/kyc/crypto";
 import { dojahAdapter } from "@/lib/providers/kyc/dojah-adapter";
-import { paystackAdapter } from "@/lib/providers/payments/paystack-adapter";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { publishUserNotification } from "@/lib/notifications/service";
+import { provisionSalaryAccount } from "@/lib/domain/salary-account";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -34,56 +34,6 @@ function accountStatus(status: string): "not_started" | "approved" | "pending_re
   if (status === "pending_review") return "pending_review";
   if (status === "reverification_required") return "reverification_required";
   return "in_progress";
-}
-
-async function provisionSalaryAccount(admin: ReturnType<typeof createAdminClient>, userId: string) {
-  const { data: existing, error: existingError } = await admin.from("salary_accounts")
-    .select("id,status,account_number")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (existingError) throw new Error("Could not check the existing salary account.");
-  if (existing?.status === "active" && existing.account_number) return;
-
-  const { error: provisioningError } = await admin.from("salary_accounts").upsert({
-    user_id: userId,
-    provider: "paystack",
-    status: "provisioning",
-    updated_at: new Date().toISOString(),
-  }, { onConflict: "user_id" });
-  if (provisioningError) throw new Error("Could not record salary account provisioning status.");
-
-  const [{ data: profile, error: profileError }, { data: authUser, error: authError }] = await Promise.all([
-    admin.from("profiles").select("first_name,last_name,phone,country").eq("id", userId).single(),
-    admin.auth.admin.getUserById(userId),
-  ]);
-  if (profileError || authError || !profile) throw new Error("Could not load user details for salary account provisioning.");
-
-  try {
-    const account = await paystackAdapter.provisionVirtualAccount({
-      id: userId,
-      email: authUser.user?.email,
-      firstName: profile.first_name,
-      lastName: profile.last_name,
-      phone: profile.phone,
-      country: profile.country,
-    });
-    const { error: saveError } = await admin.from("salary_accounts").upsert({
-      user_id: userId,
-      provider: account.providerReference.startsWith("sandbox_") ? "paystack_sandbox" : "paystack",
-      provider_account_id: account.providerReference,
-      provider_reference: account.providerReference,
-      provider_customer_reference: account.customerReference || null,
-      account_number: account.accountNumber,
-      account_name: account.accountName,
-      bank_name: account.bankName,
-      status: account.status,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: "user_id" });
-    if (saveError) throw new Error("Could not save salary account details.");
-  } catch (error) {
-    await admin.from("salary_accounts").update({ status: "failed", updated_at: new Date().toISOString() }).eq("user_id", userId);
-    throw error;
-  }
 }
 
 export async function POST(request: Request) {
@@ -253,7 +203,7 @@ export async function POST(request: Request) {
       .update({ kyc_status: overallStatus, updated_at: now })
       .eq("id", verification.user_id);
     if (profileError) throw new Error("Could not update account verification status.");
-    if (overallStatus === "approved") await provisionSalaryAccount(admin, verification.user_id);
+    if (overallStatus === "approved") await provisionSalaryAccount(verification.user_id, admin);
     if (overallStatus === "approved" || overallStatus === "rejected") {
       const approved = overallStatus === "approved";
       await publishUserNotification({

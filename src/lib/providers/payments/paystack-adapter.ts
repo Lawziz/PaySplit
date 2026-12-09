@@ -1,6 +1,7 @@
 import "server-only";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import { requireApprovedKyc } from "@/lib/guards/eligibility";
+import { isValidPaystackSignature } from "@/lib/webhooks/paystack-signature";
 import type {
   Bank,
   PaymentProvider,
@@ -292,10 +293,7 @@ export const paystackAdapter: PaymentProvider = {
     if (!signature) throw new Error("Missing Paystack webhook signature.");
     const webhookSecret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_WEBHOOK_SECRET;
     if (!webhookSecret) throw new Error("PAYSTACK_SECRET_KEY or PAYSTACK_WEBHOOK_SECRET is not configured.");
-    const expected = createHmac("sha512", webhookSecret).update(rawBody).digest("hex");
-    const received = Buffer.from(signature);
-    const expectedBytes = Buffer.from(expected);
-    if (received.length !== expectedBytes.length || !timingSafeEqual(received, expectedBytes)) {
+    if (!isValidPaystackSignature(rawBody, signature, webhookSecret)) {
       throw new Error("Invalid Paystack webhook signature.");
     }
     return JSON.parse(rawBody) as unknown;

@@ -13,7 +13,7 @@ import { formatNaira } from "@/lib/money";
 import { publishUserNotification } from "@/lib/notifications/service";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
-type ExecutionType = "automatic" | "manual" | "scheduled";
+type ExecutionType = "automatic" | "manual" | "scheduled" | "admin_test";
 type ExecutionStatus = "success" | "partially_completed" | "pending" | "failed";
 
 type RuleRow = {
@@ -578,7 +578,7 @@ export async function runSplitExecution(
   let salaryPayment: { id: string; user_id: string; amount_kobo: number | string; status: string } | null = null;
   const salaryPaymentId = input.salaryPaymentId || null;
 
-  if (input.executionType === "automatic") {
+  if (input.executionType === "automatic" || input.executionType === "admin_test") {
     if (!salaryPaymentId) throw new Error("Automatic split execution requires a confirmed salary payment.");
     const { data, error } = await admin.from("salary_payments")
       .select("id,user_id,amount_kobo,status")
@@ -597,7 +597,9 @@ export async function runSplitExecution(
   }
   const executionReference = input.executionType === "automatic"
     ? `salary:${salaryPaymentId}`
-    : `${input.executionType}:${input.userId}:${input.idempotencyKey}`;
+    : input.executionType === "admin_test"
+      ? `admin-test:${input.userId}:${salaryPaymentId}`
+      : `${input.executionType}:${input.userId}:${input.idempotencyKey}`;
   const prior = await findExecution(admin, executionReference);
   if (prior && prior.user_id !== input.userId) throw new Error("Split execution reference belongs to another user.");
   if (prior && prior.status !== "pending") {

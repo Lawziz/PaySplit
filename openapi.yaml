@@ -1,14 +1,201 @@
 openapi: 3.1.0
 info:
   title: PaySplit API
-  version: 0.1.0
-  description: PaySplit API contract for account, KYC, ledger, split execution, and provider webhook flows.
+  version: 1.2.0
+  description: >
+    PaySplit application API. Authentication, registration, password recovery and
+    email verification are provided by Supabase Auth; this application exposes
+    the authenticated profile, KYC, ledger, split, statement, webhook, cron and
+    administrator operations below. All monetary values are integer NGN kobo.
 servers:
   - url: http://localhost:3000
+    description: Local development
 paths:
+  /api/profile:
+    patch:
+      summary: Update the authenticated user's country, phone and expected salary day
+      security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [country, phone, expectedSalaryDay]
+              properties:
+                country: { type: string, minLength: 2, maxLength: 16, description: Accepts country names or two-letter codes such as Nigeria or NG }
+                phone: { type: string, minLength: 1, maxLength: 32, description: Nigerian inputs are normalized to E.164 }
+                expectedSalaryDay: { type: [integer, "null"], minimum: 1, maximum: 31 }
+      responses:
+        "200": { description: Profile saved with normalized country and phone }
+        "400": { description: Invalid country, phone or salary day }
+        "401": { description: Unauthenticated }
+
+  /api/kyc/start:
+    post:
+      summary: Start or resume a server-bound KYC session
+      security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identityType, consent]
+              properties:
+                identityType: { type: string, enum: [bvn, nin] }
+                consent: { type: boolean, const: true }
+                consentVersion: { type: string, maxLength: 32 }
+      responses:
+        "200": { description: Existing KYC session and normalized Dojah widget configuration }
+        "201": { description: New server-issued reference and widget configuration }
+        "400": { description: Profile or consent validation error }
+        "401": { description: Unauthenticated }
+        "409": { description: Verification cannot be started or resumed in the current state }
+        "429": { description: Daily verification attempt limit reached }
+        "503": { description: KYC provider is not configured }
+  /api/kyc/status:
+    get:
+      summary: Read the authenticated user's provider-confirmed KYC status
+      security: [{ SupabaseSession: [] }]
+      parameters:
+        - in: query
+          name: reference_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Verification status and masked identity }
+        "401": { description: Unauthenticated }
+        "404": { description: Verification not found }
+  /api/kyc/identity:
+    post:
+      summary: Submit one BVN or NIN through the server-side fallback flow
+      security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identityType, identifier, consent]
+              properties:
+                identityType: { type: string, enum: [bvn, nin] }
+                identifier: { type: string, minLength: 11, maxLength: 13, writeOnly: true }
+                consent: { type: boolean, const: true }
+                consentVersion: { type: string, maxLength: 32 }
+                referenceId: { type: string, format: uuid }
+      responses:
+        "200": { description: Identity status updated }
+        "202": { description: Provider review is pending }
+        "400": { description: Invalid identity, profile or consent }
+        "401": { description: Unauthenticated }
+        "422": { description: Identity did not match }
+        "503": { description: Identity provider unavailable }
+  /api/kyc/face:
+    post:
+      summary: Submit a selfie for face match and liveness review
+      security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verificationId, image]
+              properties:
+                verificationId: { type: string, format: uuid }
+                image: { type: string, description: JPEG, PNG or WebP data URL, writeOnly: true }
+      responses:
+        "200": { description: Face result accepted, final status remains provider-authoritative }
+        "202": { description: Provider review is pending }
+        "400": { description: Invalid image or verification state }
+        "401": { description: Unauthenticated }
+        "404": { description: Verification not found }
+        "422": { description: Face match failed }
+        "503": { description: Face provider unavailable }
+  /api/webhooks/dojah:
+    post:
+      summary: Verify and process an authoritative Dojah KYC event
+      description: Accepts the configured Dojah signature header (`x-dojah-signature`, `x-signature` or `x-webhook-signature`).
+      parameters:
+        - in: header
+          name: x-dojah-signature
+          required: false
+          schema: { type: string }
+        - in: header
+          name: x-signature
+          required: false
+          schema: { type: string }
+        - in: header
+          name: x-webhook-signature
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: Event verified, deduplicated and processed }
+        "400": { description: Invalid event payload }
+        "401": { description: Invalid signature }
+        "503": { description: Webhook configuration missing }
+  /api/webhooks/paystack:
+    post:
+      summary: Process signed Paystack salary pay-in and transfer events
+      parameters:
+        - in: header
+          name: x-paystack-signature
+          required: true
+          schema: { type: string, description: HMAC-SHA512 signature of the raw request body }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [event, data], additionalProperties: true }
+      responses:
+        "200": { description: Event processed, ignored or acknowledged as a duplicate }
+        "400": { description: Invalid webhook body or missing stable event reference }
+        "401": { description: Invalid signature }
+        "503": { description: Webhook secret missing }
+
+  /api/salary-account/expected-date:
+    post:
+      summary: Set the expected salary day
+      security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedSalaryDay]
+              properties:
+                expectedSalaryDay: { type: integer, minimum: 1, maximum: 31 }
+      responses:
+        "200": { description: Saved salary day and next date, clamped to the end of short months }
+        "400": { description: Invalid salary day }
+        "401": { description: Unauthenticated }
+    patch:
+      summary: Update the expected salary day
+      security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedSalaryDay]
+              properties:
+                expectedSalaryDay: { type: integer, minimum: 1, maximum: 31 }
+      responses:
+        "200": { description: Saved salary day and next expected date }
+        "400": { description: Invalid salary day }
+        "401": { description: Unauthenticated }
+
   /api/wallets:
     get:
-      summary: List the authenticated user's wallets
+      summary: List the authenticated user's active wallets
       security: [{ SupabaseSession: [] }]
       responses:
         "200": { description: Wallet list }
@@ -22,18 +209,19 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name, category]
+              required: [name]
               properties:
-                name: { type: string, maxLength: 60 }
+                name: { type: string, maxLength: 80 }
                 category: { type: string, enum: [Savings, Emergency, Rent, Bills, Education, Travel, Investment, Other] }
-                description: { type: [string, "null"], maxLength: 240 }
-                targetAmount: { type: [string, number, "null"] }
+                description: { type: string, maxLength: 240 }
+                targetAmount: { type: string, description: Optional NGN amount with no more than two decimals }
       responses:
         "201": { description: Wallet created }
         "400": { description: Validation error }
+        "401": { description: Unauthenticated }
   /api/wallets/{id}:
     patch:
-      summary: Edit wallet details or safely change its active/archive status
+      summary: Edit wallet details or change its active/archive status safely
       security: [{ SupabaseSession: [] }]
       parameters:
         - in: path
@@ -42,6 +230,7 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "200": { description: Wallet updated }
+        "400": { description: Validation error }
         "404": { description: Wallet not found }
         "409": { description: Wallet still has funds }
   /api/wallets/{id}/transfer-to-salary:
@@ -65,6 +254,8 @@ paths:
                 idempotencyKey: { type: string, minLength: 16, maxLength: 100 }
       responses:
         "200": { description: Funds moved idempotently }
+        "400": { description: Invalid amount }
+        "401": { description: Unauthenticated }
         "403": { description: Approved KYC required }
         "409": { description: Insufficient funds or salary account unavailable }
   /api/banks:
@@ -74,15 +265,34 @@ paths:
         "200": { description: Paystack bank list or local fallback list }
   /api/beneficiaries:
     get:
-      summary: List beneficiaries
-      security: [{ SupabaseSession: [] }]
-      responses: { "200": { description: Beneficiary list } }
-    post:
-      summary: Save a beneficiary (does not initiate a transfer)
+      summary: List the authenticated user's active beneficiaries with masked account numbers
       security: [{ SupabaseSession: [] }]
       responses:
-        "201": { description: Beneficiary saved }
-        "400": { description: Validation error }
+        "200": { description: Beneficiary list }
+        "401": { description: Unauthenticated }
+    post:
+      summary: Resolve and save a beneficiary account
+      security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, category, bankCode, accountNumber]
+              properties:
+                name: { type: string, maxLength: 100 }
+                category: { type: string, enum: [Family, Personal, Rent, Utilities, Education, Bills, Other] }
+                bankCode: { type: string }
+                accountNumber: { type: string, pattern: "^[0-9]{10}$", writeOnly: true }
+                narration: { type: [string, "null"], maxLength: 100 }
+      responses:
+        "201": { description: Verified beneficiary created }
+        "400": { description: Invalid input or unsupported bank }
+        "401": { description: Unauthenticated }
+        "409": { description: Active duplicate beneficiary }
+        "422": { description: Bank account could not be resolved }
+        "503": { description: Secure account storage is unavailable }
   /api/beneficiaries/resolve:
     post:
       summary: Resolve and verify a Nigerian bank account
@@ -96,13 +306,14 @@ paths:
               required: [bankCode, accountNumber]
               properties:
                 bankCode: { type: string }
-                accountNumber: { type: string, pattern: "^[0-9]{10}$" }
+                accountNumber: { type: string, pattern: "^[0-9]{10}$", writeOnly: true }
       responses:
-        "200": { description: Verified account name and masked account number }
+        "200": { description: Verified account holder and masked account number }
+        "401": { description: Unauthenticated }
         "422": { description: Account could not be verified }
   /api/beneficiaries/{id}:
     delete:
-      summary: Safely archive a beneficiary and pause its split rule
+      summary: Archive a beneficiary and pause its split rule
       security: [{ SupabaseSession: [] }]
       parameters:
         - in: path
@@ -111,21 +322,42 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "200": { description: Beneficiary archived }
+        "401": { description: Unauthenticated }
+        "404": { description: Beneficiary not found }
         "409": { description: Pending transfer prevents archiving }
+
   /api/split-rules:
     get:
-      summary: List split rules
+      summary: List the authenticated user's split rules
       security: [{ SupabaseSession: [] }]
-      responses: { "200": { description: Split rules } }
+      responses:
+        "200": { description: Split rules }
+        "401": { description: Unauthenticated }
     post:
       summary: Create a draft split rule
       security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, destinationType, destinationId, method, value, priority]
+              properties:
+                name: { type: string }
+                destinationType: { type: string, enum: [wallet, beneficiary] }
+                destinationId: { type: string, format: uuid }
+                method: { type: string, enum: [fixed, percentage] }
+                value: { type: [string, number], description: Fixed integer kobo or percentage from 0.01 to 100 }
+                priority: { type: integer, minimum: 1, maximum: 10 }
       responses:
         "201": { description: Draft rule created }
+        "400": { description: Validation error }
+        "401": { description: Unauthenticated }
         "409": { description: Destination already has a rule }
   /api/split-rules/{id}:
     patch:
-      summary: Update allocation details, priority, or active/paused state
+      summary: Update split allocation, priority or active/paused state
       security: [{ SupabaseSession: [] }]
       parameters:
         - in: path
@@ -134,10 +366,13 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "200": { description: Split rule updated }
+        "400": { description: Invalid update }
+        "401": { description: Unauthenticated }
         "403": { description: Approved KYC required to activate a rule }
+        "404": { description: Rule not found }
         "409": { description: Destination conflict or unavailable destination }
     delete:
-      summary: Archive a split rule while retaining execution history
+      summary: Archive a split rule while retaining its history
       security: [{ SupabaseSession: [] }]
       parameters:
         - in: path
@@ -146,19 +381,8 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "200": { description: Rule archived }
-  /api/profile:
-    patch:
-      summary: Update profile and expected salary day
-      security: [{ SupabaseSession: [] }]
-      responses: { "200": { description: Profile updated } }
-  /api/webhooks/paystack:
-    post:
-      summary: Verify and idempotently process Paystack payment and transfer events
-      description: Confirms payments/transfers with Paystack before posting balanced ledger entries.
-      responses:
-        "200": { description: Event processed or duplicate acknowledged }
-        "401": { description: Invalid signature }
-        "503": { description: Webhook secret missing }
+        "401": { description: Unauthenticated }
+        "404": { description: Rule not found }
   /api/splits/run:
     post:
       summary: Preview or manually execute active split rules
@@ -180,50 +404,70 @@ paths:
       responses:
         "200": { description: Split preview or completed execution }
         "202": { description: Transfer pending provider reconciliation }
+        "400": { description: Invalid request or missing idempotency key }
         "401": { description: Unauthenticated }
         "403": { description: Approved KYC required to move funds }
         "409": { description: No available funds or another execution is running }
-  /api/kyc/start:
-    post:
-      summary: Start provider-backed identity and liveness verification
-      security: [{ SupabaseSession: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [identityType, consent]
-              properties:
-                identityType: { type: string, enum: [bvn, nin] }
-                consent: { type: boolean, const: true }
-                consentVersion: { type: string }
-      responses:
-        "201": { description: Server-issued verification reference and widget configuration }
-        "400": { description: Profile or consent validation error }
-        "401": { description: Unauthenticated }
-  /api/kyc/status:
+
+  /api/statements/export:
     get:
-      summary: Read the authenticated user's provider-confirmed KYC status
+      summary: Download a ledger-derived CSV or PDF statement
       security: [{ SupabaseSession: [] }]
       parameters:
         - in: query
-          name: reference_id
+          name: format
           required: true
-          schema: { type: string }
+          schema: { type: string, enum: [csv, pdf] }
+        - in: query
+          name: from
+          required: false
+          schema: { type: string, format: date }
+        - in: query
+          name: to
+          required: false
+          schema: { type: string, format: date }
+      description: Defaults to the latest 30 days; a supplied date range may not exceed 366 days.
       responses:
-        "200": { description: Verification status and masked identity }
-        "404": { description: Verification not found }
-  /api/webhooks/dojah:
-    post:
-      summary: Verify and process an authoritative Dojah KYC event
+        "200":
+          description: Downloadable statement with opening and closing balances
+          content:
+            text/csv: { schema: { type: string } }
+            application/pdf: { schema: { type: string, format: binary } }
+        "400": { description: Invalid format or date range }
+        "401": { description: Unauthenticated }
+  /api/notifications/{id}:
+    patch:
+      summary: Mark an in-app notification as read
+      security: [{ SupabaseSession: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
       responses:
-        "200": { description: Event verified and processed idempotently }
-        "401": { description: Invalid signature }
-        "503": { description: Webhook configuration missing }
-  /api/salary-account/expected-date:
+        "200": { description: Notification read timestamp }
+        "401": { description: Unauthenticated }
+        "404": { description: Notification not found }
+
+  /api/cron/tick:
+    get:
+      summary: Run scheduled pay-cycle, email retry and transfer reconciliation work
+      security: [{ CronBearer: [] }]
+      responses:
+        "200": { description: Cron tick completed }
+        "401": { description: Invalid or missing CRON_SECRET bearer token }
+        "503": { description: Scheduled processing failed or configuration missing }
     post:
-      summary: Set the expected salary day, from 1 through 31
+      summary: Run the same scheduled jobs as the GET cron endpoint
+      security: [{ CronBearer: [] }]
+      responses:
+        "200": { description: Cron tick completed }
+        "401": { description: Invalid or missing CRON_SECRET bearer token }
+        "503": { description: Scheduled processing failed or configuration missing }
+  /api/admin/pay-in:
+    post:
+      summary: Record an idempotent sandbox salary pay-in for an eligible user
+      description: Requires an admin role, ADMIN_PAYIN_SIMULATOR_ENABLED=true, approved KYC and an active provisioned salary account. Disabled when PAYSTACK_SECRET_KEY uses live mode.
       security: [{ SupabaseSession: [] }]
       requestBody:
         required: true
@@ -231,15 +475,30 @@ paths:
           application/json:
             schema:
               type: object
-              required: [expectedSalaryDay]
+              required: [targetUserId, amountKobo]
               properties:
-                expectedSalaryDay: { type: integer, minimum: 1, maximum: 31 }
+                targetUserId: { type: string, format: uuid }
+                amountKobo: { type: integer, minimum: 1, description: Integer NGN kobo }
+                reference: { type: string, maxLength: 120 }
+                triggerAutoSplit: { type: boolean, default: true }
       responses:
-        "200": { description: Expected salary day and next clamped calendar date }
-        "400": { description: Validation error }
+        "201": { description: Test pay-in, ledger posting and optional split execution recorded }
+        "200": { description: Idempotent duplicate pay-in acknowledged }
+        "400": { description: User is not KYC-approved or has no active salary account }
+        "401": { description: Unauthenticated }
+        "403": { description: Admin role required }
+        "409": { description: Reference already used for different pay-in details }
+        "500": { description: Pay-in was recorded but follow-up or audit processing failed }
+        "503": { description: Simulator disabled or Paystack is configured for live mode }
+
 components:
   securitySchemes:
     SupabaseSession:
       type: apiKey
       in: cookie
-      name: sb-access-token
+      name: sb-<project-ref>-auth-token
+      description: Supabase SSR session cookie; the cookie name includes the Supabase project reference.
+    CronBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: CRON_SECRET

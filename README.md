@@ -24,31 +24,39 @@ Financial amounts are stored in integer kobo. Ledger entries are authoritative f
 
 Copy `.env.example` to `.env.local` and fill values in your local environment only.
 
-Required public variables:
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Browser/server | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser/server | Supabase publishable key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server only | KYC, ledger, admin and webhook database operations; never expose to a browser |
+| `DOJAH_APP_ID` | Server only | Dojah application ID returned to the authenticated widget bootstrap |
+| `NEXT_PUBLIC_DOJAH_PUBLIC_KEY` | Browser | Dojah public key used by EasyOnboard |
+| `NEXT_PUBLIC_DOJAH_WIDGET_ID` | Browser/server | EasyOnboard widget ID or full widget URL |
+| `DOJAH_SECRET_KEY` | Server only | Dojah API and webhook verification |
+| `DOJAH_ENVIRONMENT` | Server only | `sandbox` or `live` |
+| `DOJAH_BASE_URL` | Server only | Provider API base URL; sandbox default is `https://sandbox.dojah.io` |
+| `DOJAH_STATUS_PATH` | Server only | Dojah authoritative status endpoint path |
+| `DOJAH_EASYONBOARD_TEST_MODE` | Server only | Enables the BVN/NIN fallback flow for widget sandbox testing |
+| `DOJAH_LIVENESS_REQUIRED` | Server only | Requires provider-confirmed active liveness before approval |
+| `DOJAH_FACE_MATCH_MIN_SCORE` | Server only | Minimum configured face-match score |
+| `PII_ENCRYPTION_KEY` | Server only | Base64-encoded 32-byte AES-256-GCM key for encrypted BVN/NIN and bank-account data |
+| `PAYSTACK_SECRET_KEY` | Server only | Paystack server API; use a test key for sandbox |
+| `PAYSTACK_WEBHOOK_SECRET` | Server only | Paystack webhook HMAC secret; may fall back to the secret API key |
+| `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY` | Browser | Optional Paystack public key for provider UI integrations |
+| `RESEND_API_KEY` | Server only | Transactional email delivery |
+| `RESEND_FROM_EMAIL` | Server only | Sender using a verified Resend domain |
+| `CRON_SECRET` | Server only/GitHub secret | Bearer token protecting `/api/cron/tick` |
+| `ADMIN_PAYIN_SIMULATOR_ENABLED` | Server only | Set `true` only for sandbox/demo admin salary pay-ins; simulator refuses a `sk_live_` Paystack key |
+| `NEXT_PUBLIC_APP_URL` | Browser/server | Public app origin |
+| `PAYSPLIT_BASE_URL` | GitHub Actions variable | Application URL called by the scheduled workflow |
 
-Server-only secrets:
-- `DOJAH_SECRET_KEY`
-- `DOJAH_APP_ID`
-- `SUPABASE_SERVICE_ROLE_KEY` (server only; required for protected KYC writes)
-- `PII_ENCRYPTION_KEY` (base64-encoded 32-byte AES-256-GCM key; required for BVN/NIN encryption)
-- `DOJAH_ENVIRONMENT=sandbox` or `live`
-- `DOJAH_BASE_URL=https://sandbox.dojah.io` for sandbox
-- `RESEND_API_KEY`
-- `RESEND_FROM_EMAIL` (must use a verified sender domain)
-- `PAYSTACK_SECRET_KEY`
-- `PAYSTACK_WEBHOOK_SECRET` (may fall back to `PAYSTACK_SECRET_KEY`)
-- `CRON_SECRET` (protects `/api/cron/tick`)
-- GitHub Actions variable `PAYSPLIT_BASE_URL` and secret `CRON_SECRET` for scheduled processing
-
-`NEXT_PUBLIC_DOJAH_PUBLIC_KEY` and `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY` are only exposed to the browser if the provider's documented integration requires it. Never put a secret key in a `NEXT_PUBLIC_` variable.
+Never put server-only credentials in a `NEXT_PUBLIC_` variable or commit `.env.local`.
 
 ## Setup
 
 1. Create a Supabase project.
-2. Copy `.env.example` to `.env.local` and enter the Supabase URL, publishable key, service-role key, Dojah sandbox credentials and generated PII encryption key.
-3. In Supabase SQL Editor, apply `supabase/migrations/0001_initial_schema.sql` through `0007_stage4_notifications_statements_cron.sql` in numeric order.
+2. Copy `.env.example` to `.env.local` and enter the Supabase URL, publishable key, service-role key, Dojah sandbox credentials, Paystack test credentials and generated PII encryption key.
+3. In Supabase SQL Editor, apply migrations `0001_initial_schema.sql` through `0008_stage5_admin_tools.sql` in numeric order. Migrations are additive; do not drop existing tables.
 4. In Supabase Authentication settings, enable email confirmation and configure the local redirect URL: `http://localhost:3000/auth/callback`.
 5. Install dependencies and start the app:
 
@@ -59,6 +67,31 @@ npm run dev
 
 6. Open `http://localhost:3000/signup`, register, and verify your email.
 7. Sign in and continue onboarding.
+
+### Promote a trusted admin user
+
+Only promote a controlled account. The profile table intentionally does not store email; this joins the matching Supabase Auth user:
+
+```sql
+UPDATE public.profiles AS p
+SET role = 'admin'
+FROM auth.users AS u
+WHERE u.id = p.id
+  AND u.email = 'admin@example.com';
+```
+
+The admin portal is at `/admin`. Both admin pages and `/api/admin/*` verify `profiles.role = 'admin'` on the server. Admin user-detail access and test pay-ins are recorded in `admin_audit_logs`.
+
+### End-to-end sandbox demo
+
+1. Use Dojah sandbox credentials, a configured EasyOnboard app/widget, and Paystack `sk_test_` credentials. Set `ADMIN_PAYIN_SIMULATOR_ENABLED=true`; never enable the simulator with live Paystack credentials.
+2. Register a customer, finish profile basics, launch EasyOnboard (or use the explicit fallback test mode), and wait for the signed Dojah webhook to confirm identity and liveness. Only provider-confirmed approval provisions an active salary account.
+3. Create wallets, resolve and save a test beneficiary, and create split rules. Keep the customer's account KYC-approved to activate rules and execute money-moving actions.
+4. Promote a separate trusted account using the SQL above and sign in as that admin. Open `/admin`, choose the approved customer with an active salary account, enter an NGN amount and optional stable reference, and leave “Trigger active split rules immediately” enabled to exercise the sandbox simulator.
+5. Review the resulting salary payment, balanced ledger entries, split execution/items, user notification, and admin audit log in the Supabase dashboard and customer transaction history. Re-submit the same reference to verify idempotency; reusing it for different details must return a conflict.
+6. Configure provider webhook URLs and GitHub Actions `PAYSPLIT_BASE_URL`/`CRON_SECRET` for webhook and scheduled-job sandbox tests. The admin simulator records an explicitly marked internal test payment; it does not call Paystack or simulate provider settlement.
+
+Admin test pay-ins are not substitutes for Paystack end-to-end pay-in verification. Keep this explicit simulator disabled outside a controlled sandbox/demo environment.
 
 ## Commands
 
@@ -86,7 +119,7 @@ npm run build
 - Filterable transaction history, detail receipts, CSV/PDF statements and salary account controls
 - In-app notifications with read state, Resend email delivery idempotency and cron retries
 - Secured scheduled pay-cycle execution and Paystack transfer reconciliation
-- Admin role guard and basic admin overview
+- Strict admin role guard, platform metrics, searchable user directory, masked user-detail audit views and sandbox pay-in simulator
 - Pure split calculation preview with PRD priority, original-percentage-base, insufficient-funds and remainder rules
 - Initial PostgreSQL schema, RLS policies and OpenAPI 3.1 contract
 
@@ -94,9 +127,13 @@ npm run build
 
 1. Confirm the provider's dedicated virtual account and payout products, sandbox access, webhook event types, settlement semantics, fees and limits.
 2. Apply the latest additive migrations and verify Supabase RLS, RPC permissions and backup/recovery procedures.
-3. Configure and test Dojah EasyOnboard liveness callbacks and Paystack pay-in/DVA/transfer capabilities in their provider sandboxes.
+3. Configure and test Dojah EasyOnboard liveness callbacks and Paystack pay-in/DVA/transfer capabilities in their provider sandboxes. Admin test pay-ins are isolated from real provider payment events.
 4. Configure a verified Resend sender and GitHub Actions cron secrets/variables, then verify email retry and scheduled reconciliation behavior.
 5. Add integration and end-to-end tests against provider sandboxes; complete security review before live money movement.
+
+## Architecture and tool choices
+
+See [docs/TOOL_CHOICE_WRITEUP.md](./docs/TOOL_CHOICE_WRITEUP.md) for the architecture rationale and provider boundaries.
 
 ## Design reference
 

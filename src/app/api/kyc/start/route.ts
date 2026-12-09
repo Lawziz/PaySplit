@@ -3,6 +3,7 @@ import { z } from "zod";
 import { apiUser, badRequest } from "@/app/api/_utils";
 import { getVerificationProvider } from "@/lib/providers/region-router";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { normalizeDojahWidgetId } from "@/lib/kyc/dojah-widget";
 
 const schema = z.object({
   identityType: z.enum(["bvn", "nin"]),
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
     if (latest.identity_type !== parsed.data.identityType) {
       return badRequest("Resume the verification using its originally selected identity type.", 409);
     }
-    const widgetId = process.env.NEXT_PUBLIC_DOJAH_WIDGET_ID || "";
+    const widgetId = normalizeDojahWidgetId(process.env.NEXT_PUBLIC_DOJAH_WIDGET_ID);
     const publicKey = process.env.NEXT_PUBLIC_DOJAH_PUBLIC_KEY || "";
     return Response.json({
       reference_id: latest.reference_id,
@@ -131,7 +132,7 @@ export async function POST(request: Request) {
   });
   if (auditError) return badRequest("Your verification session started, but we could not record its audit event.", 500);
 
-  const widgetId = process.env.NEXT_PUBLIC_DOJAH_WIDGET_ID || "";
+  const widgetId = normalizeDojahWidgetId(process.env.NEXT_PUBLIC_DOJAH_WIDGET_ID);
   const publicKey = process.env.NEXT_PUBLIC_DOJAH_PUBLIC_KEY || "";
   const sandboxFallback = process.env.DOJAH_EASYONBOARD_TEST_MODE === "true" || !widgetId || !publicKey;
 
