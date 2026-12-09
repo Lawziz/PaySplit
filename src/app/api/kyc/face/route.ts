@@ -2,7 +2,7 @@ import { z } from "zod";
 import { apiUser, badRequest } from "@/app/api/_utils";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptKycIdentifier } from "@/lib/kyc/crypto";
-import { verifyFace } from "@/lib/kyc/dojah";
+import { verifyFace } from "@/lib/providers/kyc/dojah-adapter";
 
 const schema = z.object({ verificationId: z.string().uuid(), image: z.string().min(100).max(5_000_000) });
 
@@ -29,20 +29,17 @@ export async function POST(request: Request) {
   try { result = await verifyFace(verification.identity_type, identifier, imageMatch[2]); }
   catch (err) { return badRequest(err instanceof Error ? err.message : "Face verification is unavailable.", 503); }
   if (!result.ok) {
-    const status = result.pending ? "pending_review" : "failed";
-    await admin.from("kyc_verifications").update({ face_status: status, overall_status: result.pending ? "pending_review" : "action_required", failure_code: result.pending ? "FACE_REVIEW_REQUIRED" : "FACE_MISMATCH", failure_message: result.message, updated_at: new Date().toISOString() }).eq("id", verification.id);
-    await admin.from("profiles").update({ kyc_status: result.pending ? "pending_review" : "action_required", updated_at: new Date().toISOString() }).eq("id", auth.user.id);
-    await admin.from("kyc_audit_events").insert({ user_id: auth.user.id, verification_id: verification.id, event_type: "face_match", status, detail_code: result.pending ? "PROVIDER_REVIEW" : "NO_MATCH" });
-    return Response.json({ ok: false, status, message: result.message }, { status: result.pending ? 202 : 422 });
+    const overall = result.pending ? "pending_review" : "action_required";
+    await admin.from("kyc_verifications").update({ face_status: result.pending ? "pending_review" : "failed", liveness_status: "pending", overall_status: overall, failure_code: result.pending ? "FACE_REVIEW_REQUIRED" : "FACE_MISMATCH", failure_message: result.message, updated_at: new Date().toISOString() }).eq("id", verification.id);
+    await admin.from("profiles").update({ kyc_status: overall, updated_at: new Date().toISOString() }).eq("id", auth.user.id);
+    await admin.from("kyc_audit_events").insert({ user_id: auth.user.id, verification_id: verification.id, event_type: "face_match", status: overall, detail_code: result.pending ? "PROVIDER_REVIEW" : "NO_MATCH" });
+    return Response.json({ ok: false, status: overall, message: result.message }, { status: result.pending ? 202 : 422 });
   }
 
-  // Face match is not represented as liveness unless the configured provider has confirmed liveness.
-  const livenessRequired = process.env.DOJAH_LIVENESS_REQUIRED === "true";
-  const overall = livenessRequired ? "pending_review" : "approved";
-  const livenessStatus = livenessRequired ? "pending_review" : "not_required";
+  const overall = "pending_review";
   const now = new Date().toISOString();
-  await admin.from("kyc_verifications").update({ face_status: "verified", liveness_status: livenessStatus, overall_status: overall, failure_code: null, failure_message: null, updated_at: now }).eq("id", verification.id);
+  await admin.from("kyc_verifications").update({ face_status: "verified", liveness_status: result.livenessVerified ? "verified" : "pending_review", overall_status: overall, failure_code: null, failure_message: null, updated_at: now }).eq("id", verification.id);
   await admin.from("profiles").update({ kyc_status: overall, updated_at: now }).eq("id", auth.user.id);
-  await admin.from("kyc_audit_events").insert({ user_id: auth.user.id, verification_id: verification.id, event_type: "face_match", status: "verified", detail_code: "FACE_MATCHED" });
-  return Response.json({ ok: true, status: overall, message: livenessRequired ? "Your face matches your identity record. Liveness verification is awaiting provider confirmation." : "Your identity and face match have been verified." });
+  await admin.from("kyc_audit_events").insert({ user_id: auth.user.id, verification_id: verification.id, event_type: "face_match", status: overall, detail_code: result.livenessVerified ? "FACE_MATCHED_LIVENESS_PENDING_WEBHOOK" : "FACE_MATCHED_LIVENESS_UNCONFIRMED" });
+  return Response.json({ ok: true, status: overall, message: "Your face match was received. Final approval requires provider-confirmed identity and liveness results." });
 }

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PaySplit API
   version: 0.1.0
-  description: Initial contract for implemented application endpoints. Provider money movement remains disabled pending provider capability verification.
+  description: PaySplit API contract for account, KYC, ledger, split execution, and provider webhook flows.
 servers:
   - url: http://localhost:3000
 paths:
@@ -60,12 +60,90 @@ paths:
       responses: { "200": { description: Profile updated } }
   /api/webhooks/paystack:
     post:
-      summary: Verify a Paystack webhook signature
-      description: Persists and processes no financial event until provider event mapping and reconciliation are implemented.
+      summary: Verify and idempotently process Paystack payment and transfer events
+      description: Confirms payments/transfers with Paystack before posting balanced ledger entries.
       responses:
-        "200": { description: Verified event acknowledged }
+        "200": { description: Event processed or duplicate acknowledged }
         "401": { description: Invalid signature }
         "503": { description: Webhook secret missing }
+  /api/splits/run:
+    post:
+      summary: Preview or manually execute active split rules
+      security: [{ SupabaseSession: [] }]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Required when dryRun is false; omitted for previews.
+          schema: { type: string, maxLength: 100 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dryRun: { type: boolean, default: false }
+      responses:
+        "200": { description: Split preview or completed execution }
+        "202": { description: Transfer pending provider reconciliation }
+        "401": { description: Unauthenticated }
+        "403": { description: Approved KYC required to move funds }
+        "409": { description: No available funds or another execution is running }
+  /api/kyc/start:
+    post:
+      summary: Start provider-backed identity and liveness verification
+      security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identityType, consent]
+              properties:
+                identityType: { type: string, enum: [bvn, nin] }
+                consent: { type: boolean, const: true }
+                consentVersion: { type: string }
+      responses:
+        "201": { description: Server-issued verification reference and widget configuration }
+        "400": { description: Profile or consent validation error }
+        "401": { description: Unauthenticated }
+  /api/kyc/status:
+    get:
+      summary: Read the authenticated user's provider-confirmed KYC status
+      security: [{ SupabaseSession: [] }]
+      parameters:
+        - in: query
+          name: reference_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Verification status and masked identity }
+        "404": { description: Verification not found }
+  /api/webhooks/dojah:
+    post:
+      summary: Verify and process an authoritative Dojah KYC event
+      responses:
+        "200": { description: Event verified and processed idempotently }
+        "401": { description: Invalid signature }
+        "503": { description: Webhook configuration missing }
+  /api/salary-account/expected-date:
+    post:
+      summary: Set the expected salary day, from 1 through 31
+      security: [{ SupabaseSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedSalaryDay]
+              properties:
+                expectedSalaryDay: { type: integer, minimum: 1, maximum: 31 }
+      responses:
+        "200": { description: Expected salary day and next clamped calendar date }
+        "400": { description: Validation error }
 components:
   securitySchemes:
     SupabaseSession:

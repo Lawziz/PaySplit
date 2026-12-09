@@ -4,7 +4,7 @@ export type AllocationRule = {
   destinationId: string;
   destinationType: "wallet" | "beneficiary";
   method: "fixed" | "percentage";
-  value: number; // fixed = kobo; percentage = 0..100
+  value: number | string; // fixed = kobo; percentage = 0..100
   priority: number; // 1 is highest
   createdAt: string;
   active: boolean;
@@ -23,7 +23,7 @@ export type SplitPreview = {
   originalSalaryKobo: number;
   totalAllocatedKobo: number;
   remainingKobo: number;
-  status: "successful" | "partially_completed" | "failed";
+  status: "success" | "partially_completed" | "failed";
   allocations: AllocationResult[];
 };
 
@@ -34,10 +34,14 @@ export type SplitPreview = {
  */
 export function calculateSplit(
   originalSalaryKobo: number,
-  rules: AllocationRule[]
+  rules: AllocationRule[],
+  availableKobo = originalSalaryKobo
 ): SplitPreview {
   if (!Number.isSafeInteger(originalSalaryKobo) || originalSalaryKobo < 0) {
     throw new Error("Salary must be a non-negative integer number of kobo.");
+  }
+  if (!Number.isSafeInteger(availableKobo) || availableKobo < 0) {
+    throw new Error("Available funds must be a non-negative integer number of kobo.");
   }
 
   const ordered = rules
@@ -46,21 +50,32 @@ export function calculateSplit(
     .sort((a, b) => a.priority - b.priority ||
       new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
-  let remaining = originalSalaryKobo;
+  let remaining = availableKobo;
   let totalAllocated = 0;
   const allocations: AllocationResult[] = [];
 
   for (const rule of ordered) {
-    if (!Number.isFinite(rule.value) || rule.value < 0) {
+    const rawValue = String(rule.value);
+    const validValue = rule.method === "fixed"
+      ? /^\d+$/.test(rawValue)
+      : /^\d+(?:\.\d{1,2})?$/.test(rawValue);
+    if (!validValue) {
       throw new Error(`Invalid allocation value for rule ${rule.id}.`);
     }
-    if (rule.method === "percentage" && rule.value > 100) {
+    const [wholePart, fractionPart = ""] = rawValue.split(".");
+    const valueMinor = rule.method === "percentage"
+      ? BigInt(wholePart) * BigInt(100) + BigInt(fractionPart.padEnd(2, "0") || "0")
+      : BigInt(wholePart);
+    const requestedBig = rule.method === "percentage"
+      ? BigInt(originalSalaryKobo) * valueMinor / BigInt(10000)
+      : valueMinor;
+    if (rule.method === "percentage" && valueMinor > BigInt(10000)) {
       throw new Error(`Percentage for rule ${rule.id} cannot exceed 100.`);
     }
-
-    const requested = rule.method === "percentage"
-      ? Math.round(originalSalaryKobo * rule.value / 100)
-      : Math.round(rule.value);
+    if (requestedBig > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error(`Requested allocation for rule ${rule.id} is too large.`);
+    }
+    const requested = Number(requestedBig);
     const available = remaining;
 
     if (requested <= available) {
@@ -80,7 +95,7 @@ export function calculateSplit(
 
   const allocatedCount = allocations.filter((x) => x.status === "allocated").length;
   const skippedCount = allocations.filter((x) => x.status === "skipped").length;
-  const status = skippedCount === 0 ? "successful"
+  const status = skippedCount === 0 ? "success"
     : allocatedCount > 0 ? "partially_completed" : "failed";
 
   return {

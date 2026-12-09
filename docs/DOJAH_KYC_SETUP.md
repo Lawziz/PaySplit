@@ -3,6 +3,8 @@
 ## Implemented in this codebase
 
 - User selects exactly one Nigerian identity type: BVN or NIN.
+- `POST /api/kyc/start` creates a server-issued reference and starts the EasyOnboard browser widget; `/api/kyc/status` polls server-owned verification state.
+- If the widget ID/public key is unset or `DOJAH_EASYONBOARD_TEST_MODE=true`, the UI uses the server-side BVN/NIN lookup and selfie fallback.
 - BVN and NIN are validated as 11 digits before any provider request.
 - The user must explicitly consent before submission. The consent version and timestamp are stored.
 - Dojah is called from server routes only. `Authorization` and `AppId` are never exposed to the browser.
@@ -11,7 +13,8 @@
 - Camera access is requested by the browser. Permission denial, missing camera, capture failure, provider outage, invalid ID, not-found, throttling and mismatch errors receive user-facing messages.
 - Selfie image bytes are not stored in PaySplit's database. They are sent to Dojah over HTTPS and discarded after the request.
 - All KYC state writes use the Supabase service-role client after the user is authenticated. Customers can read their own status but cannot write verification status or KYC records directly.
-- Identity and face verification attempts are auditable and identity lookup attempts are limited to five per rolling 24-hour window.
+- A Dojah webhook is signature-checked, deduplicated and followed by a server-side provider status lookup. Only provider-confirmed identity and liveness together can approve the profile and trigger salary-account provisioning.
+- Identity and face verification attempts are auditable and daily attempts are rate limited.
 
 ## Required environment
 
@@ -20,6 +23,10 @@ DOJAH_ENVIRONMENT=sandbox
 DOJAH_BASE_URL=https://sandbox.dojah.io
 DOJAH_SECRET_KEY=your_sandbox_secret
 DOJAH_APP_ID=your_sandbox_app_id
+NEXT_PUBLIC_DOJAH_PUBLIC_KEY=your_sandbox_public_key
+NEXT_PUBLIC_DOJAH_WIDGET_ID=your_widget_id
+DOJAH_STATUS_PATH=/api/v1/kyc/status
+DOJAH_EASYONBOARD_TEST_MODE=false
 DOJAH_LIVENESS_REQUIRED=true
 DOJAH_FACE_MATCH_MIN_SCORE=80
 SUPABASE_SERVICE_ROLE_KEY=your_server_only_service_role_key
@@ -40,8 +47,9 @@ Run these files in order in Supabase SQL Editor:
 
 1. `supabase/migrations/0001_initial_schema.sql`
 2. `supabase/migrations/0002_kyc_verification.sql`
+3. `supabase/migrations/0003_provider_kyc_salary_accounts.sql`
 
-The second migration adds the encrypted KYC record and audit tables, user read-only RLS, and column-level profile update grants so a customer cannot self-approve KYC or self-grant an admin role.
+The KYC migrations add encrypted verification records, read-only user RLS, server-issued widget references, and a system actor for automated audit entries. Profile update grants prevent a customer from self-approving KYC or changing their role.
 
 ## Provider endpoints used
 
@@ -49,6 +57,7 @@ The second migration adds the encrypted KYC record and audit tables, user read-o
 - NIN lookup: `GET /api/v1/kyc/nin?nin=...`
 - BVN selfie match: `POST /v1/kyc/bvn/verify`
 - NIN selfie match: `POST /api/v1/kyc/nin/verify`
+- Verification status: configure `DOJAH_STATUS_PATH` to the status endpoint documented for the active Dojah account. The default is `/api/v1/kyc/status`.
 
 Headers are `Authorization: <secret>` and `AppId: <app id>`. Do not prefix the secret with `Bearer` unless Dojah's account-specific documentation explicitly requires it.
 
@@ -56,7 +65,7 @@ Headers are `Authorization: <secret>` and `AppId: <app id>`. Do not prefix the s
 
 The selfie endpoints above are face-to-identity matching endpoints. A still selfie match is **not proof of active liveness**. The UI therefore does not claim liveness has passed. With `DOJAH_LIVENESS_REQUIRED=true` (the safe default), a successful face match moves the user to `pending_review`, and the account remains restricted until the approved Dojah EasyOnboard liveness workflow and its authenticated result callback are configured and integrated. Do not change this flag to `false` unless the product/compliance owner has confirmed that active liveness is not required for the applicable flow and jurisdiction.
 
-Dojah's EasyOnboard flow must be configured in the Dojah dashboard to include the required liveness checks (for example, blink, smile and head movement where available). Its exact widget/SDK integration and result callback contract must be confirmed against the account's current Dojah dashboard documentation before connecting a final approval event. No browser `postMessage`, query-string parameter or client-side callback should be trusted as a KYC approval.
+Dojah's EasyOnboard flow must be configured in the Dojah dashboard to include the required liveness checks (for example, blink, smile and head movement where available). Configure the callback to `/api/webhooks/dojah` and confirm the account's signature header/encoding and status endpoint in Dojah's current documentation. The handler accepts HMAC-SHA256 hex or Base64 signatures in `x-dojah-signature`, `x-signature`, or `x-webhook-signature`, keyed with `DOJAH_SECRET_KEY`. No browser callback is trusted as approval.
 
 ## Sandbox and production checklist
 

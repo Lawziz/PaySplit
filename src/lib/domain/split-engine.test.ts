@@ -36,4 +36,30 @@ describe("calculateSplit", () => {
   it("rejects percentage values over 100", () => {
     expect(() => calculateSplit(1000, [{ ...rules[1], value: 101 }])).toThrow();
   });
+
+  it("floors fractional percentage allocations to whole kobo", () => {
+    const result = calculateSplit(101, [{ ...rules[1], value: "33.33" }]);
+    expect(result.allocations[0].requestedKobo).toBe(33);
+    expect(result.totalAllocatedKobo).toBe(33);
+  });
+
+  it("uses the original salary percentage base while checking current availability", () => {
+    const result = calculateSplit(1000, [
+      { ...rules[1], value: 40, priority: 1 },
+      { ...rules[0], value: 150, priority: 2 },
+    ], 500);
+    expect(result.allocations[0].requestedKobo).toBe(400);
+    expect(result.allocations[1]).toMatchObject({
+      requestedKobo: 150,
+      availableKobo: 100,
+      allocatedKobo: 0,
+      status: "skipped",
+    });
+    expect(result.remainingKobo).toBe(100);
+  });
+
+  it("rejects non-integer fixed kobo and percentages with excess precision", () => {
+    expect(() => calculateSplit(1000, [{ ...rules[0], value: 1.5 }])).toThrow(/Invalid allocation value/);
+    expect(() => calculateSplit(1000, [{ ...rules[1], value: "12.345" }])).toThrow(/Invalid allocation value/);
+  });
 });
