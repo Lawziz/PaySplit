@@ -186,6 +186,31 @@ export function KycOnboarding({ profile, latestVerification }: { profile: Profil
     if (body.verification) setVerification(body.verification as Verification);
   }
 
+  async function syncProviderStatus(referenceId: string) {
+    const response = await fetch("/api/kyc/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ referenceId }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || "We could not check your status with Dojah.");
+    await refreshStatus(referenceId);
+  }
+
+  async function checkProviderStatus() {
+    const referenceId = session?.reference_id || verification?.reference_id;
+    if (!referenceId) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await syncProviderStatus(referenceId);
+      setMessage("Dojah status refreshed. If it is still pending, the provider has not finalized the review yet.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "We could not check your status with Dojah.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function startVerification() {
     setBusy(true); setError(""); setMessage("");
     try {
@@ -232,8 +257,10 @@ export function KycOnboarding({ profile, latestVerification }: { profile: Profil
         country: widgetSession.user.country,
       },
       onSuccess: () => {
-        setMessage("Verification submitted. We are checking the provider-confirmed result.");
-        void refreshStatus(widgetSession.reference_id).catch(() => undefined);
+        setMessage("Verification submitted. Checking the provider-confirmed result…");
+        void syncProviderStatus(widgetSession.reference_id)
+          .then(() => setMessage("Dojah status refreshed. If it is still pending, the provider has not finalized the review yet."))
+          .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "We could not check your status with Dojah."));
       },
       onError: () => setError("The verification widget could not complete. You can retry safely."),
       onClose: () => setMessage("Verification was closed. Your status will update if the provider received your submission."),
@@ -305,7 +332,11 @@ export function KycOnboarding({ profile, latestVerification }: { profile: Profil
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
       setCameraReady(false);
-      if (session?.reference_id) void refreshStatus(session.reference_id).catch(() => undefined);
+      const referenceId = session?.reference_id || verification.reference_id;
+      if (referenceId) {
+        void syncProviderStatus(referenceId)
+          .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "We could not check your status with Dojah."));
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "We could not verify your face.");
     } finally {
@@ -323,6 +354,7 @@ export function KycOnboarding({ profile, latestVerification }: { profile: Profil
         <span className="text-xs text-slate-500">Verification status</span>
         <span className={`rounded-full px-3 py-1 text-xs font-semibold ${approved ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>{statusLabels[status] || statusLabels.not_started}</span>
       </div>
+      {!approved && ["in_progress", "pending_review"].includes(status) && (session?.reference_id || verification?.reference_id) && <button type="button" disabled={busy} onClick={() => void checkProviderStatus()} className="mt-3 w-full rounded-xl border border-sky-500 py-2.5 text-sm font-semibold text-sky-700 disabled:opacity-50">{busy ? "Checking with Dojah…" : "Check status with Dojah"}</button>}
       {verification?.identifier_masked && <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800">{verification.identity_type?.toUpperCase()} {verification.identifier_masked}</p>}
       <div className="mt-6 border-t border-slate-100 pt-5">
         {approved
