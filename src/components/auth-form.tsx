@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { LoaderCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/browser";
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
@@ -45,7 +46,10 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     {mode === "login" && <div className="-mt-2 text-right"><Link className="text-sm text-sky-700" href="/forgot-password">Forgot password?</Link></div>}
     {mode === "signup" && <label className="block text-sm text-slate-700">Confirm password<input name="confirmPassword" type="password" required className="input mt-2" autoComplete="new-password"/></label>}
     {message && <p role="status" className="rounded-lg bg-sky-50 p-3 text-sm text-sky-800">{message}</p>}
-    <button disabled={busy} className="btn-primary w-full disabled:opacity-50">{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>
+    <button disabled={busy} aria-busy={busy} className="btn-primary w-full disabled:opacity-50">
+      {busy && <LoaderCircle size={18} aria-hidden="true" className="animate-spin" />}
+      {busy ? mode === "login" ? "Signing in…" : "Creating account…" : mode === "login" ? "Sign in" : "Create account"}
+    </button>
     <p className="text-center text-sm text-muted">{mode === "login" ? <>New to PaySplit? <Link className="text-sky-700" href="/signup">Create an account</Link></> : <>Already registered? <Link className="text-sky-700" href="/login">Sign in</Link></>}</p>
   </form>;
 }

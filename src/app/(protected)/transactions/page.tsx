@@ -141,7 +141,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       <label className="text-sm text-muted">Reference search<input name="reference" defaultValue={reference} className="input mt-1" maxLength={100} placeholder="Search reference" /></label>
       <label className="text-sm text-muted">From date<input type="date" name="from" defaultValue={from} className="input mt-1" /></label>
       <label className="text-sm text-muted">To date<input type="date" name="to" defaultValue={to} className="input mt-1" /></label>
-      <div className="flex items-end gap-3"><button className="btn-primary" type="submit">Apply filters</button><Link href="/transactions" className="text-sm text-muted">Clear</Link></div>
+      <div className="flex items-end gap-3"><button className="btn-primary" type="submit">Apply filters</button><Link href="/transactions" className="btn-secondary">Clear</Link></div>
       <div className="flex items-end gap-3"><a className="text-sm text-sky-700" href={`/api/statements/export?format=csv${exportRange}`}>Download CSV</a><a className="text-sm text-sky-700" href={`/api/statements/export?format=pdf${exportRange}`}>Download PDF</a></div>
     </form>
 

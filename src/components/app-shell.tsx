@@ -18,6 +18,13 @@ const nav = [
 export async function AppShell({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
+  const displayName = [
+    user?.user_metadata?.first_name,
+    user?.user_metadata?.name,
+    user?.user_metadata?.full_name,
+    user?.email,
+  ].find((value): value is string => typeof value === "string" && value.trim().length > 0);
+  const userInitial = displayName?.trim().charAt(0).toUpperCase() || "P";
 
   return (
     <div className="min-h-screen bg-ink md:flex">
@@ -54,7 +61,12 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="flex items-center gap-3">
             <Link href="/notifications" className="rounded-xl border border-line p-2.5 text-slate-600 hover:bg-panel2"><Bell size={17}/></Link>
-            <Link href="/settings" className="flex h-9 w-9 items-center justify-center rounded-full bg-sky-100 text-sm font-semibold text-sky-800">U</Link>
+            <form action="/auth/signout" method="post" className="md:hidden">
+              <button type="submit" aria-label="Sign out" title="Sign out" className="flex h-10 w-10 items-center justify-center rounded-xl border border-line text-slate-700 hover:bg-panel2">
+                <LogOut size={17} aria-hidden="true" />
+              </button>
+            </form>
+            <Link href="/settings" aria-label={`Profile settings for ${displayName || "PaySplit user"}`} title="Profile settings" className="flex h-9 w-9 items-center justify-center rounded-full bg-sky-100 text-sm font-semibold text-sky-800">{userInitial}</Link>
           </div>
         </header>
         <div className="mx-auto max-w-[1440px] px-4 pb-24 pt-5 md:p-9">{children}</div>
