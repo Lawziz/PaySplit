@@ -106,14 +106,14 @@ export function BeneficiaryForm() {
     <button type="button" onClick={resolveAccount} disabled={resolving || loadingBanks || !bankCode || accountNumber.length !== 10} className="btn-secondary">
       {resolving ? "Verifying…" : "Verify bank account"}
     </button>
-    {resolved && <div className="rounded-xl border border-emerald-500/30 bg-emerald-400/10 p-4 text-sm">
-      <p className="font-semibold text-emerald-200">Verified account</p>
+    {resolved && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
+      <p className="font-semibold text-emerald-800">Verified account</p>
       <p className="mt-2">{resolved.accountName}</p>
       <p className="mt-1 text-xs text-muted">{resolved.bankName} · {resolved.accountNumberMasked}</p>
     </div>}
     <label className="block text-sm">Payment narration (optional)<input name="narration" maxLength={100} className="input mt-2" /></label>
-    <p className="rounded-xl bg-sky-400/10 p-3 text-xs text-sky-200">Account details are verified before they are stored. The full account number is encrypted and masked in the interface.</p>
-    {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+    <p className="rounded-xl bg-sky-50 p-3 text-xs text-sky-800">Account details are verified before they are stored. The full account number is encrypted and masked in the interface.</p>
+    {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     <button disabled={saving || !resolved || !selectedBank} className="btn-primary">{saving ? "Saving…" : "Save beneficiary"}</button>
   </form>;
 }

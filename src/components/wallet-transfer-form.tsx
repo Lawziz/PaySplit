@@ -75,7 +75,7 @@ export function WalletTransferForm({
           <label className="block text-sm">Amount (₦)
             <input value={amount} onChange={(event) => setAmount(event.target.value)} type="number" min="0.01" step="0.01" required className="input mt-2" />
           </label>
-          {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+          {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
           <div className="flex justify-end gap-3">
             <button type="button" onClick={() => { setOpen(false); setError(""); }} className="btn-secondary">Cancel</button>
             <button type="submit" disabled={busy} className="btn-primary">{busy ? "Moving…" : "Confirm transfer"}</button>

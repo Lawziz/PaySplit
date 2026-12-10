@@ -54,7 +54,7 @@ export function WalletForm({ wallet }: { wallet?: WalletInput }) {
     <label className="block text-sm">Category<select name="category" defaultValue={wallet?.category || "Savings"} className="input mt-2">{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
     <label className="block text-sm">Target amount (₦, optional)<input name="targetAmount" type="number" min="0.01" step="0.01" defaultValue={wallet?.target_kobo == null ? "" : koboToNairaInput(wallet.target_kobo)} placeholder="e.g. 500000" className="input mt-2" /></label>
     <label className="block text-sm">Description (optional)<textarea name="description" rows={3} maxLength={240} defaultValue={wallet?.description || ""} className="input mt-2" placeholder="What is this wallet for?" /></label>
-    {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+    {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     <button disabled={busy} className="btn-primary">{busy ? "Saving…" : wallet ? "Save changes" : "Create wallet"}</button>
   </form>;
 }

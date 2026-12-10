@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { apiUser } from "@/app/api/_utils";
-import { AdminForbiddenError, requireAdmin } from "@/lib/auth";
+import { AdminForbiddenError, requireApiAdmin } from "@/lib/auth";
 import { runSplitExecution } from "@/lib/domain/split-executor";
 import { postLedgerTransaction } from "@/lib/domain/ledger";
 import { formatNaira } from "@/lib/money";
@@ -24,7 +24,7 @@ type SalaryPayment = {
 };
 
 async function saveAudit(
-  admin: Awaited<ReturnType<typeof requireAdmin>>["admin"],
+  admin: Awaited<ReturnType<typeof requireApiAdmin>>["admin"],
   adminUserId: string,
   targetUserId: string,
   reference: string,
@@ -53,9 +53,9 @@ export async function POST(request: Request) {
   const auth = await apiUser();
   if ("response" in auth) return auth.response;
 
-  let context: Awaited<ReturnType<typeof requireAdmin>>;
+  let context: Awaited<ReturnType<typeof requireApiAdmin>>;
   try {
-    context = await requireAdmin(auth.user.id);
+    context = await requireApiAdmin(auth);
   } catch (error) {
     if (error instanceof AdminForbiddenError) {
       return NextResponse.json({ error: "Administrator access is required." }, { status: 403 });

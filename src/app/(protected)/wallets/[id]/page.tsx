@@ -40,8 +40,8 @@ export default async function WalletDetailPage(context: RouteContext) {
     <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
       <section className="surface space-y-5 p-6">
         <div className="flex items-start justify-between gap-4">
-          <div className="rounded-xl bg-[#1C3552] p-3 text-sky-300"><Wallet /></div>
-          <span className="rounded-full bg-slate-500/10 px-3 py-1 text-xs capitalize text-slate-300">{status}</span>
+          <div className="rounded-xl bg-sky-100 p-3 text-sky-600"><Wallet /></div>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs capitalize text-slate-700">{status}</span>
         </div>
         <div>
           <p className="text-sm text-muted">Ledger balance</p>

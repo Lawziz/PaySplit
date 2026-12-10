@@ -41,7 +41,7 @@ export default async function BeneficiaryDetailPage(context: RouteContext) {
       <section className="surface space-y-4 p-6">
         <div className="flex items-center justify-between gap-4">
           <h2 className="font-semibold">Bank account</h2>
-          <span className="rounded-full bg-emerald-400/10 px-3 py-1 text-xs capitalize text-emerald-300">{beneficiary.verification_status}</span>
+          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs capitalize text-emerald-800">{beneficiary.verification_status}</span>
         </div>
         <div><p className="text-xs text-muted">Verified account holder</p><p className="mt-1 font-medium">{beneficiary.account_name || beneficiary.name}</p></div>
         <div><p className="text-xs text-muted">Bank</p><p className="mt-1">{beneficiary.bank_name}</p></div>

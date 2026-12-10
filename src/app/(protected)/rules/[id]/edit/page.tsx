@@ -4,29 +4,28 @@ import { RuleForm } from "@/components/rule-form";
 import { requireUser } from "@/lib/auth";
 
 type RouteContext = { params: Promise<{ id: string }> };
-type DestinationRelation = { name: string } | Array<{ name: string }> | null;
-
-function relationName(value: DestinationRelation) {
-  return Array.isArray(value) ? value[0]?.name : value?.name;
-}
 
 export default async function EditSplitRulePage(context: RouteContext) {
   const { id } = await context.params;
   const { supabase, user } = await requireUser();
   const { data: rule, error } = await supabase.from("split_rules")
-    .select("id,name,destination_type,destination_id,allocation_method,allocation_value,priority,status,wallets(name),beneficiaries(name)")
+    .select("id,name,destination_type,destination_id,allocation_method,allocation_value,priority,status")
     .eq("id", id).eq("user_id", user.id).neq("status", "archived").maybeSingle();
   if (error) throw new Error("Could not load split rule for editing.");
   if (!rule) notFound();
-  const destinationName = rule.destination_type === "wallet"
-    ? relationName(rule.wallets as DestinationRelation)
-    : relationName(rule.beneficiaries as DestinationRelation);
+  const destinationTable = rule.destination_type === "wallet" ? "wallets" : "beneficiaries";
+  const { data: destination, error: destinationError } = await supabase.from(destinationTable)
+    .select("name")
+    .eq("id", rule.destination_id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (destinationError) throw new Error("Could not load the split rule destination for editing.");
   return <>
     <PageHeading title="Edit split rule" description="Update the amount, percentage, or priority." />
     <RuleForm
       wallets={[]}
       beneficiaries={[]}
-      destinationName={destinationName}
+      destinationName={destination?.name}
       rule={{
         id: rule.id,
         name: rule.name,

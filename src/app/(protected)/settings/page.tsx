@@ -9,6 +9,6 @@ export default async function SettingsPage(){
  <div className="p-5"><div className="text-sm text-muted">Phone</div><div className="mt-1 font-medium">{data?.phone||"Not set"}</div></div>
  <div className="p-5"><div className="text-sm text-muted">Country</div><div className="mt-1 font-medium">{data?.country||"Not set"}</div></div>
  <div className="p-5"><div className="text-sm text-muted">KYC status</div><div className="mt-1 font-medium capitalize">{data?.kyc_status||"Not started"}</div></div>
- <div className="p-5"><a href="/onboarding" className="text-sm text-sky-300">Update profile and onboarding →</a></div>
+ <div className="p-5"><a href="/onboarding" className="text-sm text-sky-700">Update profile and onboarding →</a></div>
  </div></>;
 }

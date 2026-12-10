@@ -52,18 +52,18 @@ export function NotificationCard({ notification }: NotificationCardProps) {
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-4 pl-5">
       {details.length > 0 && <details className="text-sm">
-        <summary className="cursor-pointer text-sky-300">View event details</summary>
+        <summary className="cursor-pointer text-sky-700">View event details</summary>
         <dl className="mt-3 grid gap-2 sm:grid-cols-2">
-          {details.map(([key, value]) => <div key={key} className="rounded-lg bg-[#0B1423] p-3">
+          {details.map(([key, value]) => <div key={key} className="rounded-lg bg-slate-50 p-3">
             <dt className="text-xs capitalize text-muted">{key.replaceAll("_", " ")}</dt>
             <dd className="mt-1 break-all text-sm">{detailValue(value)}</dd>
           </div>)}
         </dl>
       </details>}
-      {!readAt && <button type="button" onClick={markAsRead} className="text-sm text-sky-300 hover:text-sky-200">Mark as read</button>}
+      {!readAt && <button type="button" onClick={markAsRead} className="text-sm text-sky-700 hover:text-sky-800">Mark as read</button>}
       {readAt && <span className="text-xs text-muted">Read</span>}
       <span className="text-xs text-muted">{notification.event_key}</span>
     </div>
-    {error && <p role="alert" className="mt-2 pl-5 text-sm text-rose-400">{error}</p>}
+    {error && <p role="alert" className="mt-2 pl-5 text-sm text-rose-700">{error}</p>}
   </article>;
 }

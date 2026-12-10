@@ -2,17 +2,32 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { assertBalancedLedgerEntries, calculateLedgerBalance } from "../../src/lib/domain/ledger";
 import { calculateSplit, type AllocationRule } from "../../src/lib/domain/split-engine";
+import { assertExecutionTriggerAllowed } from "../../src/lib/domain/split-trigger";
 import { nairaToKobo } from "../../src/lib/money";
 import { normalizeDojahWidgetId } from "../../src/lib/kyc/dojah-widget";
 import { normalizeDojahVerificationResult } from "../../src/lib/kyc/dojah-verification";
 import { isValidPaystackSignature } from "../../src/lib/webhooks/paystack-signature";
 import { shouldAcknowledgeDuplicateProviderEvent } from "../../src/lib/webhooks/provider-events";
+import { parseBearerToken } from "../../src/lib/auth-bearer";
 
 describe("Stage 5 money and provider invariants", () => {
   it("converts NGN text to exact safe integer kobo", () => {
     expect(nairaToKobo("125000.09")).toBe(12_500_009);
     expect(() => nairaToKobo("0.001")).toThrow();
     expect(() => nairaToKobo("90071992547409.92")).toThrow(/too large/);
+  });
+
+  it("parses only a well-formed bearer authorization token", () => {
+    expect(parseBearerToken("Bearer mobile-access-token")).toBe("mobile-access-token");
+    expect(parseBearerToken("bearer mobile-access-token")).toBe("mobile-access-token");
+    expect(parseBearerToken("Basic mobile-access-token")).toBeNull();
+    expect(parseBearerToken("Bearer token extra")).toBeNull();
+    expect(parseBearerToken(null)).toBeNull();
+  });
+
+  it("does not allow expected-date scheduled runs to execute splits", () => {
+    expect(() => assertExecutionTriggerAllowed("scheduled")).toThrow("Scheduled split runs are disabled");
+    expect(() => assertExecutionTriggerAllowed("automatic")).not.toThrow();
   });
 
   it("keeps wallet-to-salary movements and failed transfer reversals balanced", () => {

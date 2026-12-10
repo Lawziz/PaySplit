@@ -14,7 +14,7 @@ paths:
   /api/profile:
     patch:
       summary: Update the authenticated user's country, phone and expected salary day
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       requestBody:
         required: true
         content:
@@ -34,7 +34,7 @@ paths:
   /api/kyc/start:
     post:
       summary: Start or resume a server-bound KYC session
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       requestBody:
         required: true
         content:
@@ -57,7 +57,7 @@ paths:
   /api/kyc/status:
     get:
       summary: Read the authenticated user's provider-confirmed KYC status
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       parameters:
         - in: query
           name: reference_id
@@ -67,10 +67,28 @@ paths:
         "200": { description: Verification status and masked identity }
         "401": { description: Unauthenticated }
         "404": { description: Verification not found }
+  /api/kyc/sync:
+    post:
+      summary: Synchronize the authenticated user's KYC status from Dojah
+      description: Server-fetches the authoritative provider result; only passing identity and liveness checks can approve the profile.
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                referenceId: { type: string, format: uuid }
+      responses:
+        "200": { description: Current authoritative verification status and salary-account provisioning status }
+        "401": { description: Unauthenticated }
+        "404": { description: Verification session not found }
+        "503": { description: Provider sync or account provisioning unavailable }
   /api/kyc/identity:
     post:
       summary: Submit one BVN or NIN through the server-side fallback flow
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       requestBody:
         required: true
         content:
@@ -94,7 +112,7 @@ paths:
   /api/kyc/face:
     post:
       summary: Submit a selfie for face match and liveness review
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       requestBody:
         required: true
         content:
@@ -162,7 +180,7 @@ paths:
   /api/salary-account/expected-date:
     post:
       summary: Set the expected salary day
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       requestBody:
         required: true
         content:
@@ -178,7 +196,7 @@ paths:
         "401": { description: Unauthenticated }
     patch:
       summary: Update the expected salary day
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       requestBody:
         required: true
         content:
@@ -196,13 +214,13 @@ paths:
   /api/wallets:
     get:
       summary: List the authenticated user's active wallets
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       responses:
         "200": { description: Wallet list }
         "401": { description: Unauthenticated }
     post:
       summary: Create a wallet
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       requestBody:
         required: true
         content:
@@ -222,7 +240,7 @@ paths:
   /api/wallets/{id}:
     patch:
       summary: Edit wallet details or change its active/archive status safely
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       parameters:
         - in: path
           name: id
@@ -236,7 +254,7 @@ paths:
   /api/wallets/{id}/transfer-to-salary:
     post:
       summary: Move available wallet funds to the salary account
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       parameters:
         - in: path
           name: id
@@ -266,13 +284,13 @@ paths:
   /api/beneficiaries:
     get:
       summary: List the authenticated user's active beneficiaries with masked account numbers
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       responses:
         "200": { description: Beneficiary list }
         "401": { description: Unauthenticated }
     post:
       summary: Resolve and save a beneficiary account
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       requestBody:
         required: true
         content:
@@ -296,7 +314,7 @@ paths:
   /api/beneficiaries/resolve:
     post:
       summary: Resolve and verify a Nigerian bank account
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       requestBody:
         required: true
         content:
@@ -314,7 +332,7 @@ paths:
   /api/beneficiaries/{id}:
     delete:
       summary: Archive a beneficiary and pause its split rule
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       parameters:
         - in: path
           name: id
@@ -329,13 +347,13 @@ paths:
   /api/split-rules:
     get:
       summary: List the authenticated user's split rules
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       responses:
         "200": { description: Split rules }
         "401": { description: Unauthenticated }
     post:
       summary: Create a draft split rule
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       requestBody:
         required: true
         content:
@@ -358,7 +376,7 @@ paths:
   /api/split-rules/{id}:
     patch:
       summary: Update split allocation, priority or active/paused state
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       parameters:
         - in: path
           name: id
@@ -373,7 +391,7 @@ paths:
         "409": { description: Destination conflict or unavailable destination }
     delete:
       summary: Archive a split rule while retaining its history
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       parameters:
         - in: path
           name: id
@@ -386,7 +404,7 @@ paths:
   /api/splits/run:
     post:
       summary: Preview or manually execute active split rules
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       parameters:
         - in: header
           name: Idempotency-Key
@@ -412,7 +430,7 @@ paths:
   /api/statements/export:
     get:
       summary: Download a ledger-derived CSV or PDF statement
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       parameters:
         - in: query
           name: format
@@ -438,7 +456,7 @@ paths:
   /api/notifications/{id}:
     patch:
       summary: Mark an in-app notification as read
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       parameters:
         - in: path
           name: id
@@ -451,14 +469,15 @@ paths:
 
   /api/cron/tick:
     get:
-      summary: Run scheduled pay-cycle, email retry and transfer reconciliation work
+      summary: Retry notification emails and reconcile pending transfers
+      description: Expected salary dates do not trigger splits; automatic splits are initiated only after a confirmed salary payment.
       security: [{ CronBearer: [] }]
       responses:
-        "200": { description: Cron tick completed }
+        "200": { description: Email retry and transfer reconciliation completed; no salary-date split was triggered }
         "401": { description: Invalid or missing CRON_SECRET bearer token }
         "503": { description: Scheduled processing failed or configuration missing }
     post:
-      summary: Run the same scheduled jobs as the GET cron endpoint
+      summary: Run the same reconciliation jobs as the GET cron endpoint
       security: [{ CronBearer: [] }]
       responses:
         "200": { description: Cron tick completed }
@@ -468,7 +487,7 @@ paths:
     post:
       summary: Record an idempotent sandbox salary pay-in for an eligible user
       description: Requires an admin role, ADMIN_PAYIN_SIMULATOR_ENABLED=true, approved KYC and an active provisioned salary account. Disabled when PAYSTACK_SECRET_KEY uses live mode.
-      security: [{ SupabaseSession: [] }]
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
       requestBody:
         required: true
         content:
@@ -490,6 +509,34 @@ paths:
         "409": { description: Reference already used for different pay-in details }
         "500": { description: Pay-in was recorded but follow-up or audit processing failed }
         "503": { description: Simulator disabled or Paystack is configured for live mode }
+  /api/admin/users/{id}/kyc-review:
+    post:
+      summary: Approve or reject a user's eligible sandbox KYC verification
+      description: Requires an admin role. Approval is accepted only when identity, face and liveness checks are verified; decisions are audited.
+      security: [{ SupabaseSession: [] }, { SupabaseBearer: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verificationId, decision]
+              properties:
+                verificationId: { type: string, format: uuid }
+                decision: { type: string, enum: [approved, rejected] }
+      responses:
+        "200": { description: KYC decision recorded with salary-account status }
+        "400": { description: Invalid verification or decision }
+        "401": { description: Unauthenticated }
+        "403": { description: Admin role required }
+        "404": { description: Verification or user not found }
+        "409": { description: Verification checks are not eligible for approval }
+        "503": { description: Provisioning or notification failed after review }
 
 components:
   securitySchemes:
@@ -498,6 +545,11 @@ components:
       in: cookie
       name: sb-<project-ref>-auth-token
       description: Supabase SSR session cookie; the cookie name includes the Supabase project reference.
+    SupabaseBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase user access token for API clients, including future native mobile clients.
     CronBearer:
       type: http
       scheme: bearer

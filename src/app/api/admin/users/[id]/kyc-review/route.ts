@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { apiUser } from "@/app/api/_utils";
-import { AdminForbiddenError, requireAdmin } from "@/lib/auth";
+import { AdminForbiddenError, requireApiAdmin } from "@/lib/auth";
 import { provisionSalaryAccount } from "@/lib/domain/salary-account";
 import { publishUserNotification } from "@/lib/notifications/service";
 
@@ -18,9 +18,9 @@ export async function POST(
   const auth = await apiUser();
   if ("response" in auth) return auth.response;
 
-  let context: Awaited<ReturnType<typeof requireAdmin>>;
+  let context: Awaited<ReturnType<typeof requireApiAdmin>>;
   try {
-    context = await requireAdmin(auth.user.id);
+    context = await requireApiAdmin(auth);
   } catch (error) {
     if (error instanceof AdminForbiddenError) {
       return NextResponse.json({ error: "Administrator access is required." }, { status: 403 });

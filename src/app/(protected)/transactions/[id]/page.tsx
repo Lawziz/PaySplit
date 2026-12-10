@@ -80,7 +80,7 @@ export default async function TransactionDetailPage({ params }: { params: Promis
     <section className="surface mx-auto max-w-3xl p-6 md:p-8">
       <div className="flex flex-wrap items-start justify-between gap-5 border-b border-line pb-5">
         <div><p className="text-sm text-muted">{transaction.type.replaceAll("_", " ")}</p><h2 className="mt-1 text-2xl font-bold">{formatNaira(String(transaction.amount_kobo))}</h2><p className="mt-2 text-sm text-muted">{transaction.description || "Financial transaction"}</p></div>
-        <span className="rounded-full bg-sky-400/10 px-3 py-1 text-sm capitalize text-sky-300">{transaction.status}</span>
+        <span className="rounded-full bg-sky-100 px-3 py-1 text-sm capitalize text-sky-800">{transaction.status}</span>
       </div>
       <div className="grid gap-4 py-5 sm:grid-cols-2">
         <div><div className="text-xs text-muted">Reference</div><div className="mt-1 break-all font-medium">{transaction.reference}</div></div>
@@ -98,7 +98,7 @@ export default async function TransactionDetailPage({ params }: { params: Promis
       </div>
       <div className="border-t border-line py-5">
         <h3 className="font-semibold">Audit metadata</h3>
-        <pre className="mt-3 overflow-x-auto rounded-xl bg-[#0B1423] p-4 text-xs text-slate-300">{JSON.stringify(metadata, null, 2)}</pre>
+        <pre className="mt-3 overflow-x-auto rounded-xl bg-slate-50 p-4 text-xs text-slate-700">{JSON.stringify(metadata, null, 2)}</pre>
         {ledger && <p className="mt-3 text-xs text-muted">Ledger reference {ledger.reference} · posted {new Date(ledger.posted_at).toLocaleString("en-NG")}</p>}
       </div>
       <ReceiptActions receipt={receipt} />

@@ -58,6 +58,6 @@ export function RuleLifecycleControls({ ruleId, status }: { ruleId: string; stat
       </button>
       <button type="button" disabled={busy} onClick={archive} className="btn-secondary">Delete rule</button>
     </div>
-    {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+    {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
   </div>;
 }

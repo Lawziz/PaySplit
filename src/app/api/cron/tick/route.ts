@@ -1,17 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { EligibilityError } from "@/lib/guards/eligibility";
-import { isPayCycleDue, getLagosToday } from "@/lib/domain/pay-cycle";
-import { runSplitExecution, reconcileSplitTransfer } from "@/lib/domain/split-executor";
+import { getLagosToday } from "@/lib/domain/pay-cycle";
+import { reconcileSplitTransfer } from "@/lib/domain/split-executor";
 import { retryNotificationEmails } from "@/lib/notifications/service";
 import { paystackAdapter } from "@/lib/providers/payments/paystack-adapter";
 import { createAdminClient } from "@/lib/supabase/admin";
-
-type PayCycleRun = {
-  id: string;
-  user_id: string;
-  run_date: string;
-};
 
 function safeErrorSummary(error: unknown): string {
   if (!(error instanceof Error)) return "Unknown scheduled processing error.";
@@ -26,93 +19,6 @@ function authorized(request: Request): boolean {
   const expectedBytes = Buffer.from(secret);
   const providedBytes = Buffer.from(provided);
   return expectedBytes.length === providedBytes.length && timingSafeEqual(expectedBytes, providedBytes);
-}
-
-async function queueDuePayCycles(admin: ReturnType<typeof createAdminClient>, now: Date, runDate: string) {
-  const { data: profiles, error } = await admin.from("profiles")
-    .select("id,expected_salary_day")
-    .eq("kyc_status", "approved")
-    .not("expected_salary_day", "is", null);
-  if (error) throw new Error("Could not load eligible pay-cycle profiles.");
-
-  const due = (profiles || []).filter((profile) =>
-    typeof profile.expected_salary_day === "number" && isPayCycleDue(profile.expected_salary_day, now),
-  );
-  if (due.length === 0) return 0;
-  const { error: insertError } = await admin.from("pay_cycle_runs").upsert(
-    due.map((profile) => ({ user_id: profile.id, run_date: runDate })),
-    { onConflict: "user_id,run_date", ignoreDuplicates: true },
-  );
-  if (insertError) throw new Error("Could not queue scheduled pay-cycle runs.");
-  return due.length;
-}
-
-async function pendingPayCycleRuns(admin: ReturnType<typeof createAdminClient>): Promise<PayCycleRun[]> {
-  const { data: pending, error: pendingError } = await admin.from("pay_cycle_runs")
-    .select("id,user_id,run_date")
-    .in("status", ["pending", "failed"])
-    .order("run_date", { ascending: true })
-    .limit(100);
-  if (pendingError) throw new Error("Could not load pending pay-cycle runs.");
-  const remaining = 100 - (pending || []).length;
-  if (remaining === 0) return (pending || []) as PayCycleRun[];
-  const { data: expired, error: expiredError } = await admin.from("pay_cycle_runs")
-    .select("id,user_id,run_date")
-    .eq("status", "processing")
-    .lt("lease_expires_at", new Date().toISOString())
-    .order("run_date", { ascending: true })
-    .limit(remaining);
-  if (expiredError) throw new Error("Could not load expired pay-cycle claims.");
-  return [...(pending || []), ...(expired || [])] as PayCycleRun[];
-}
-
-async function processPayCycleRuns(admin: ReturnType<typeof createAdminClient>, runs: PayCycleRun[]) {
-  let completed = 0;
-  let skipped = 0;
-  let failed = 0;
-  for (const run of runs) {
-    const { data: claimedId, error: claimError } = await admin.rpc("claim_pay_cycle_run", {
-      p_user_id: run.user_id,
-      p_run_date: run.run_date,
-    });
-    if (claimError) {
-      failed += 1;
-      continue;
-    }
-    if (typeof claimedId !== "string") continue;
-
-    try {
-      const execution = await runSplitExecution({
-        userId: run.user_id,
-        executionType: "scheduled",
-        idempotencyKey: run.run_date,
-      }, { admin, paymentProvider: paystackAdapter });
-      const { error: updateError } = await admin.from("pay_cycle_runs").update({
-        status: "completed",
-        execution_id: execution.executionId,
-        lease_expires_at: null,
-        last_error: null,
-        updated_at: new Date().toISOString(),
-      }).eq("id", claimedId);
-      if (updateError) throw new Error("Could not finish scheduled pay-cycle run.");
-      completed += 1;
-    } catch (error) {
-      const noFunds = error instanceof Error && error.message.includes("no unallocated salary funds");
-      const eligibilityDenied = error instanceof EligibilityError;
-      const concurrentExecution = error instanceof Error && error.message.includes("already in progress");
-      const retryable = noFunds || concurrentExecution;
-      const { error: updateError } = await admin.from("pay_cycle_runs").update({
-        status: eligibilityDenied ? "skipped" : retryable ? "pending" : "failed",
-        lease_expires_at: null,
-        last_error: safeErrorSummary(error),
-        updated_at: new Date().toISOString(),
-      }).eq("id", claimedId);
-      if (updateError) throw new Error("Could not save scheduled pay-cycle result.");
-      if (eligibilityDenied) skipped += 1;
-      else if (!retryable) failed += 1;
-    }
-  }
-  return { attempted: runs.length, completed, skipped, failed };
 }
 
 async function reconcilePendingTransfers(admin: ReturnType<typeof createAdminClient>) {
@@ -157,16 +63,15 @@ async function tick(request: Request) {
     const now = new Date();
     const runDate = getLagosToday(now);
     const admin = createAdminClient();
-    const queued = await queueDuePayCycles(admin, now, runDate);
-    const runs = await pendingPayCycleRuns(admin);
-    const payCycles = await processPayCycleRuns(admin, runs);
     const transfers = await reconcilePendingTransfers(admin);
     const emails = await retryNotificationEmails(50);
-    const hasErrors = payCycles.failed > 0 || transfers.failed > 0;
+    const hasErrors = transfers.failed > 0;
     return NextResponse.json({
       run_date: runDate,
-      queued_pay_cycles: queued,
-      pay_cycles: payCycles,
+      scheduled_split_runs: {
+        triggered: 0,
+        reason: "Automatic splits run only after a confirmed salary payment.",
+      },
       transfer_reconciliation: transfers,
       notification_email_retries: emails,
     }, { status: hasErrors ? 503 : 200 });

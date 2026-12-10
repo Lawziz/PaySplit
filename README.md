@@ -20,6 +20,8 @@ Provider integrations require valid credentials, registered webhooks, and confir
 
 Financial amounts are stored in integer kobo. Ledger entries are authoritative for balances, split allocations, and statement opening/closing balances. Apply database migrations before using the corresponding routes.
 
+This delivery includes the responsive web application and shared API/backend, not a separate native mobile application. Authenticated API routes accept either the web Supabase session cookie or a Supabase user access token in `Authorization: Bearer <token>`, allowing a future mobile client to use the same backend. The server-side service-role key is never accepted from clients.
+
 ## Environment variables
 
 Copy `.env.example` to `.env.local` and fill values in your local environment only.
@@ -113,22 +115,22 @@ npm run build
 - Explicit KYC consent, AES-256-GCM encryption of identity numbers, masked display and audit events
 - Browser camera capture and Dojah selfie face-match request with actionable permission/capture/provider errors
 - Fail-closed KYC status: face match is not treated as liveness; required liveness remains pending review until provider confirmation
-- Wallet create/list
-- Beneficiary create/list (account name lookup intentionally not enabled)
+- Wallet create/list/detail/edit and ledger-derived wallet-to-salary movement
+- Beneficiary account resolution, masked create/list/detail and safe archive
 - Draft split rule create/list with one-rule-per-destination validation
 - Filterable transaction history, detail receipts, CSV/PDF statements and salary account controls
 - In-app notifications with read state, Resend email delivery idempotency and cron retries
-- Secured scheduled pay-cycle execution and Paystack transfer reconciliation
+- Automatic split execution after confirmed salary pay-ins, plus secured Paystack transfer reconciliation and notification-email retries
 - Strict admin role guard, platform metrics, searchable user directory, masked user-detail audit views and sandbox pay-in simulator
 - Pure split calculation preview with PRD priority, original-percentage-base, insufficient-funds and remainder rules
-- Initial PostgreSQL schema, RLS policies and OpenAPI 3.1 contract
+- Initial PostgreSQL schema, RLS policies and OpenAPI 3.1 contract with cookie and bearer authentication
 
 ## Next engineering sequence
 
 1. Confirm the provider's dedicated virtual account and payout products, sandbox access, webhook event types, settlement semantics, fees and limits.
 2. Apply the latest additive migrations and verify Supabase RLS, RPC permissions and backup/recovery procedures.
 3. Configure and test Dojah EasyOnboard liveness callbacks and Paystack pay-in/DVA/transfer capabilities in their provider sandboxes. Admin test pay-ins are isolated from real provider payment events.
-4. Configure a verified Resend sender and GitHub Actions cron secrets/variables, then verify email retry and scheduled reconciliation behavior.
+4. Configure a verified Resend sender and GitHub Actions cron secrets/variables, then verify email retry and transfer reconciliation. Expected salary dates are informational and do not trigger splits.
 5. Add integration and end-to-end tests against provider sandboxes; complete security review before live money movement.
 
 ## Architecture and tool choices
@@ -137,4 +139,4 @@ See [docs/TOOL_CHOICE_WRITEUP.md](./docs/TOOL_CHOICE_WRITEUP.md) for the archite
 
 ## Design reference
 
-The supplied Figma export was reviewed. The KYC onboarding flow follows the Profile Verification reference: three-stage progress, profile basics, Nigerian identity method selection, BVN/NIN entry, camera face capture and provider-backed result feedback. The source reference is `design-reference/Profile KYC.png`; other supplied screen references are also retained in `design-reference/`.
+The supplied Figma exports in [`../PaySplit_figma/`](../PaySplit_figma/) are the visual source of truth for responsive web parity. They include authentication, dashboard, profile/KYC, wallets, salary partition/rules, transaction history and notifications/settings screens. They are references for the web delivery; they do not imply a native mobile application is part of this release.

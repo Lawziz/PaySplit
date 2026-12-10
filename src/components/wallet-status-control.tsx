@@ -35,6 +35,6 @@ export function WalletStatusControl({ walletId, status }: { walletId: string; st
     <button type="button" disabled={busy} onClick={changeStatus} className="btn-secondary">
       {busy ? "Saving…" : status === "active" ? "Archive wallet" : "Reactivate wallet"}
     </button>
-    {error && <p role="alert" className="max-w-xs text-sm text-rose-300">{error}</p>}
+    {error && <p role="alert" className="max-w-xs text-sm text-rose-700">{error}</p>}
   </div>;
 }

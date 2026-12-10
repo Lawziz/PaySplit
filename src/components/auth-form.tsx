@@ -39,12 +39,13 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
 
   return <form action={submit} className="surface space-y-4 p-6 md:p-8">
     <div><h1 className="text-2xl font-bold">{mode === "login" ? "Welcome back" : "Create your account"}</h1><p className="mt-2 text-sm text-muted">{mode === "login" ? "Sign in to manage your salary allocations." : "Start organising your salary with PaySplit."}</p></div>
-    {mode === "signup" && <div className="grid grid-cols-2 gap-3"><label className="text-sm text-slate-300">First name<input name="firstName" required className="input mt-2" autoComplete="given-name"/></label><label className="text-sm text-slate-300">Last name<input name="lastName" required className="input mt-2" autoComplete="family-name"/></label></div>}
-    <label className="block text-sm text-slate-300">Email address<input name="email" type="email" required className="input mt-2" autoComplete="email"/></label>
-    <label className="block text-sm text-slate-300">Password<input name="password" type="password" required className="input mt-2" autoComplete={mode === "login" ? "current-password" : "new-password"}/></label>
-    {mode === "signup" && <label className="block text-sm text-slate-300">Confirm password<input name="confirmPassword" type="password" required className="input mt-2" autoComplete="new-password"/></label>}
-    {message && <p role="status" className="rounded-lg bg-sky-400/10 p-3 text-sm text-sky-200">{message}</p>}
+    {mode === "signup" && <div className="grid grid-cols-2 gap-3"><label className="text-sm text-slate-700">First name<input name="firstName" required className="input mt-2" autoComplete="given-name"/></label><label className="text-sm text-slate-700">Last name<input name="lastName" required className="input mt-2" autoComplete="family-name"/></label></div>}
+    <label className="block text-sm text-slate-700">Email address<input name="email" type="email" required className="input mt-2" autoComplete="email"/></label>
+    <label className="block text-sm text-slate-700">Password<input name="password" type="password" required className="input mt-2" autoComplete={mode === "login" ? "current-password" : "new-password"}/></label>
+    {mode === "login" && <div className="-mt-2 text-right"><Link className="text-sm text-sky-700" href="/forgot-password">Forgot password?</Link></div>}
+    {mode === "signup" && <label className="block text-sm text-slate-700">Confirm password<input name="confirmPassword" type="password" required className="input mt-2" autoComplete="new-password"/></label>}
+    {message && <p role="status" className="rounded-lg bg-sky-50 p-3 text-sm text-sky-800">{message}</p>}
     <button disabled={busy} className="btn-primary w-full disabled:opacity-50">{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>
-    <p className="text-center text-sm text-muted">{mode === "login" ? <>New to PaySplit? <Link className="text-sky-300" href="/signup">Create an account</Link></> : <>Already registered? <Link className="text-sky-300" href="/login">Sign in</Link></>}</p>
+    <p className="text-center text-sm text-muted">{mode === "login" ? <>New to PaySplit? <Link className="text-sky-700" href="/signup">Create an account</Link></> : <>Already registered? <Link className="text-sky-700" href="/login">Sign in</Link></>}</p>
   </form>;
 }

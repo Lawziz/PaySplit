@@ -20,8 +20,8 @@ export function RuleForm({wallets,beneficiaries,rule,destinationName}:{wallets:D
  <div><div className="mb-2 text-sm">Allocation method</div><div className="grid grid-cols-2 gap-2"><button type="button" onClick={()=>setMethod("fixed")} className={`rounded-xl border p-3 text-sm ${method==="fixed"?"border-accent bg-accent/10":"border-line"}`}>Fixed amount (₦)</button><button type="button" onClick={()=>setMethod("percentage")} className={`rounded-xl border p-3 text-sm ${method==="percentage"?"border-accent bg-accent/10":"border-line"}`}>Percentage (%)</button></div></div>
  <label className="block text-sm">{method==="fixed"?"Amount (₦)":"Percentage of original salary"}<input name="value" value={allocationInput} onChange={(event)=>setAllocationInput(event.target.value)} required type="number" min="0.01" max={method==="percentage"?100:undefined} step="0.01" className="input mt-2"/></label>
  <label className="block text-sm">Priority<select name="priority" defaultValue={rule?.priority||1} className="input mt-2">{Array.from({length:10},(_,i)=><option key={i+1} value={i+1}>{i+1}{i===0?" — highest":i===9?" — lowest":""}</option>)}</select></label>
- <p className="rounded-xl bg-sky-400/10 p-3 text-xs text-sky-200">Priority 1 runs first. Percentage requests are calculated from the original confirmed salary amount. A destination can have only one split rule.</p>
- {error&&<p role="alert" className="text-sm text-rose-300">{error}</p>}<button disabled={busy||(!rule&&destinations.length===0)} className="btn-primary">{busy?"Saving…":rule?"Save changes":"Save split rule"}</button>
- {!rule&&destinations.length===0&&<p className="text-xs text-amber-200">Create a {type} first before adding a rule.</p>}
+ <p className="rounded-xl bg-sky-50 p-3 text-xs text-sky-800">Priority 1 runs first. Percentage requests are calculated from the original confirmed salary amount. A destination can have only one split rule.</p>
+ {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}<button disabled={busy||(!rule&&destinations.length===0)} className="btn-primary">{busy?"Saving…":rule?"Save changes":"Save split rule"}</button>
+ {!rule&&destinations.length===0&&<p className="text-xs text-amber-800">Create a {type} first before adding a rule.</p>}
  </form>;
 }

@@ -60,7 +60,7 @@ export function AdminKycReview({
     </button>
     <button
       type="button"
-      className="button-secondary border-rose-400/40 px-3 py-1.5 text-xs text-rose-200"
+      className="button-secondary border-rose-300 px-3 py-1.5 text-xs text-rose-700"
       disabled={busy}
       onClick={() => void review("rejected")}
     >

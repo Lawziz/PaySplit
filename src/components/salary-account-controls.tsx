@@ -80,13 +80,13 @@ export function SalaryAccountControls({ account, expectedSalaryDay }: Props) {
     <form onSubmit={saveExpectedDay} className="border-t border-line pt-5">
       <label className="block text-sm font-medium">Expected salary day (1–31)
         <div className="mt-2 flex gap-3">
-          <input type="number" min="1" max="31" required value={day} onChange={(event) => setDay(event.target.value)} className="w-full rounded-xl border border-line bg-white px-3 py-2 text-slate-900 dark:bg-slate-900 dark:text-slate-100" placeholder="e.g. 25" />
+          <input type="number" min="1" max="31" required value={day} onChange={(event) => setDay(event.target.value)} className="w-full rounded-xl border border-line bg-white px-3 py-2 text-slate-900" placeholder="e.g. 25" />
           <button type="submit" disabled={busy || !day} className="btn-primary shrink-0">{busy ? "Saving…" : "Save day"}</button>
         </div>
       </label>
       <p className="mt-2 text-xs text-muted">If your chosen day does not exist in a month, we use that month’s final calendar day.</p>
     </form>
-    {error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
-    {message && <p role="status" className="text-sm text-emerald-400">{message}</p>}
+    {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+    {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
   </div>;
 }

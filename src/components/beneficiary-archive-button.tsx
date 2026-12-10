@@ -29,6 +29,6 @@ export function BeneficiaryArchiveButton({ beneficiaryId }: { beneficiaryId: str
 
   return <div className="space-y-2">
     <button type="button" disabled={busy} onClick={archive} className="btn-secondary">{busy ? "Archiving…" : "Archive beneficiary"}</button>
-    {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+    {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
   </div>;
 }

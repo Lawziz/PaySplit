@@ -9,11 +9,12 @@ import {
   postLedgerTransaction,
 } from "@/lib/domain/ledger";
 import { calculateSplit, type AllocationRule, type SplitPreview } from "@/lib/domain/split-engine";
+import { assertExecutionTriggerAllowed, type SplitExecutionType } from "@/lib/domain/split-trigger";
 import { formatNaira } from "@/lib/money";
 import { publishUserNotification } from "@/lib/notifications/service";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
-type ExecutionType = "automatic" | "manual" | "scheduled" | "admin_test";
+type ExecutionType = SplitExecutionType;
 type ExecutionStatus = "success" | "partially_completed" | "pending" | "failed";
 
 type RuleRow = {
@@ -572,6 +573,7 @@ export async function runSplitExecution(
   input: RunSplitInput,
   dependencies: { admin?: AdminClient; paymentProvider?: PaymentProvider } = {},
 ): Promise<SplitExecutionResult> {
+  assertExecutionTriggerAllowed(input.executionType);
   await requireApprovedKyc(input.userId);
   const admin = dependencies.admin || createAdminClient();
   const provider = dependencies.paymentProvider || paystackAdapter;
