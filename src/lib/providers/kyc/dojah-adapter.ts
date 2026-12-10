@@ -111,9 +111,7 @@ export const dojahAdapter: VerificationProvider = {
   },
 
   async getStatus(referenceId: string): Promise<VerificationResult> {
-    const statusPath = process.env.DOJAH_ENVIRONMENT?.toLowerCase() === "sandbox"
-      ? "/api/v1/kyc/verification"
-      : process.env.DOJAH_STATUS_PATH || "/api/v1/kyc/verification";
+    const statusPath = process.env.DOJAH_STATUS_PATH || "/api/v1/kyc/verification";
     const url = new URL(statusPath, config().base);
     url.searchParams.set("reference_id", referenceId);
     const response = await providerRequest(`${url.pathname}${url.search}`);

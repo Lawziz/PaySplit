@@ -101,6 +101,12 @@ function identityRecord(records: JsonRecord[]): JsonRecord {
   return {};
 }
 
+function easyOnboardCheckRecords(root: JsonRecord, check: string): JsonRecord[] {
+  const data = record(root.data);
+  const entityData = record(record(root.entity).data);
+  return [record(data[check]), record(entityData[check])];
+}
+
 export function normalizeDojahVerificationResult(referenceId: string, body: unknown): VerificationResult {
   const root = record(body);
   const records = recordsFor(root);
@@ -108,12 +114,15 @@ export function normalizeDojahVerificationResult(referenceId: string, body: unkn
     "identity_verified", "identity_passed", "identity_check_passed", "bvn_verified", "nin_verified",
     "identity_verification_status", "identity_check_status", "identity_status", "identity_check",
     "identity_verification", "identity_result", "bvn_verification", "nin_verification", "identity",
-  ]);
+  ]) ?? firstValue([
+    ...easyOnboardCheckRecords(root, "id"),
+    ...easyOnboardCheckRecords(root, "government_data"),
+  ], ["status"]);
   const livenessValue = firstValue(records, [
     "liveness_verified", "liveness_passed", "liveness_check_passed", "active_liveness_passed",
     "active_liveness_status", "liveness_verification_status", "liveness_check_status", "liveness_status",
     "active_liveness", "liveness_check", "liveness_verification", "liveness_result", "selfie_liveness", "liveness",
-  ]);
+  ]) ?? firstValue(easyOnboardCheckRecords(root, "selfie"), ["status"]);
   const overallValue = firstValue(records, ["overall_status", "verification_status", "verification_result", "status", "state"]);
   const identityVerified = isDojahPassed(identityValue);
   const livenessVerified = isDojahPassed(livenessValue);
