@@ -37,7 +37,7 @@ function accountStatus(status: string): "not_started" | "approved" | "pending_re
 }
 
 export async function POST(request: Request) {
-  const secret = process.env.DOJAH_SECRET_KEY;
+  const secret = process.env.DOJAH_WEBHOOK_SECRET;
   if (!secret) return Response.json({ error: "Webhook is not configured." }, { status: 503 });
 
   const rawBody = await request.text();

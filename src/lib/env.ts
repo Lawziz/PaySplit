@@ -3,6 +3,7 @@ import { z } from "zod";
 
 const serverSchema = z.object({
   DOJAH_SECRET_KEY: z.string().optional(),
+  DOJAH_WEBHOOK_SECRET: z.string().optional(),
   DOJAH_APP_ID: z.string().optional(),
   PAYSTACK_SECRET_KEY: z.string().optional(),
   PAYSTACK_WEBHOOK_SECRET: z.string().optional(),
@@ -12,6 +13,7 @@ const serverSchema = z.object({
 
 export const serverEnv = serverSchema.parse({
   DOJAH_SECRET_KEY: process.env.DOJAH_SECRET_KEY,
+  DOJAH_WEBHOOK_SECRET: process.env.DOJAH_WEBHOOK_SECRET,
   DOJAH_APP_ID: process.env.DOJAH_APP_ID,
   PAYSTACK_SECRET_KEY: process.env.PAYSTACK_SECRET_KEY,
   PAYSTACK_WEBHOOK_SECRET: process.env.PAYSTACK_WEBHOOK_SECRET,
