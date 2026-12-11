@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut, Menu, X } from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
 import { preferenceNavigation, primaryNavigation } from "@/lib/navigation";
 
 type MobileNavProps = {
@@ -64,9 +65,7 @@ export function MobileNav({ unreadCount, displayName, email }: MobileNavProps) {
                 onClick={() => setOpen(false)}
                 className="flex items-center gap-3"
               >
-                <span className="grid h-9 w-9 place-items-center rounded-xl bg-accent font-bold">
-                  P
-                </span>
+                <BrandMark />
                 <span className="text-xl font-bold tracking-tight text-slate-950">
                   PaySplit
                 </span>

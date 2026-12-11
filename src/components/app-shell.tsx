@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Bell, LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { BrandMark } from "@/components/brand-mark";
 import { MobileNav } from "@/components/mobile-nav";
 import { preferenceNavigation, primaryNavigation } from "@/lib/navigation";
 
@@ -28,7 +29,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen bg-ink md:flex">
       <aside className="hidden w-[250px] shrink-0 border-r border-line bg-white p-5 md:flex md:flex-col">
         <Link href="/dashboard" className="mb-10 flex items-center gap-3 px-2">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-accent font-bold">P</span>
+          <BrandMark />
           <span className="text-xl font-bold tracking-tight">PaySplit</span>
         </Link>
         <div className="eyebrow mb-3 px-3">Workspace</div>
@@ -60,7 +61,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
       <main className="min-w-0 flex-1">
         <header className="flex h-[76px] items-center justify-between border-b border-line px-5 md:px-9">
           <div className="flex items-center gap-3">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-accent font-bold md:hidden">P</span>
+            <BrandMark className="h-9 w-9 md:hidden" />
             <div><div className="text-sm font-semibold">Good day</div><div className="text-xs text-muted">Your money, intentionally organised.</div></div>
           </div>
           <div className="flex items-center gap-3">
