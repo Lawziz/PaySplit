@@ -100,7 +100,10 @@ export function BeneficiaryForm() {
     <label className="block text-sm">Category<select name="category" className="input mt-2">{["Family", "Personal", "Rent", "Utilities", "Education", "Bills", "Other"].map((item) => <option key={item}>{item}</option>)}</select></label>
     <label className="block text-sm">Bank<select value={bankCode} onChange={(event) => { setBankCode(event.target.value); setResolved(null); }} required disabled={loadingBanks || resolving} className="input mt-2">
       <option value="">{loadingBanks ? "Loading banks…" : "Select a bank"}</option>
-      {banks.map((bank) => <option key={bank.code} value={bank.code}>{bank.name}</option>)}
+      {banks.map((bank, index) => (<option key={`${bank.code}-${bank.name}-${index}`} value={bank.code}>
+        {bank.name}
+      </option>
+      ))}
     </select></label>
     <label className="block text-sm">Account number<input value={accountNumber} onChange={(event) => { setAccountNumber(event.target.value.replace(/\D/g, "").slice(0, 10)); setResolved(null); }} required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} disabled={resolving} className="input mt-2" /></label>
     <button type="button" onClick={resolveAccount} disabled={resolving || loadingBanks || !bankCode || accountNumber.length !== 10} className="btn-secondary">

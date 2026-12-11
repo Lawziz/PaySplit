@@ -35,9 +35,22 @@ export async function POST(request: Request) {
       bankName: bank.name,
     });
   } catch {
-    const message = process.env.PAYSTACK_SECRET_KEY?.startsWith("sk_test_")
-      ? "Account resolution is unavailable for this account in Paystack test mode. Use a supported test account."
-      : "Paystack could not verify these account details.";
-    return badRequest(message, 422);
+    // const message = process.env.PAYSTACK_SECRET_KEY?.startsWith("sk_test_")
+    //   ? "Account resolution is unavailable for this account in Paystack test mode. Use a supported test account."
+    //   : "Paystack could not verify these account details.";
+    // return badRequest(message, 422);
+
+    // for testing purposes, allow account resolution to succeed in test mode
+    const isTestMode = process.env.PAYSTACK_SECRET_KEY?.startsWith("sk_test")
+    
+    if (isTestMode) {
+      return NextResponse.json({
+        accountName: "Test Account",
+        accountNumberMasked: `****${parsed.data.accountNumber.slice(-4)}`,
+        bankCode: bank.code,
+        bankName: bank.name,
+      });
+    }
+     return badRequest("Paystack could not verify these account details.", 422);
   }
 }

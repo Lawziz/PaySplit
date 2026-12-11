@@ -24,7 +24,7 @@ export function PasswordResetRequestForm() {
     });
 
     if (requestError) setError(requestError.message);
-    else setMessage("If an account exists for that email, a password reset link is on its way.");
+    else setMessage("If that email is registered with PaySplit, you'll receive a password reset link shortly..");
     setBusy(false);
   }
 
