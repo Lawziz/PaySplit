@@ -1,6 +1,10 @@
 import { PageHeading } from "@/components/page-heading";
 import { SalaryAccountControls } from "@/components/salary-account-controls";
+import { VirtualCard } from "@/components/virtual-card";
 import { requireUser } from "@/lib/auth";
+import { getLedgerAccountBalance } from "@/lib/domain/ledger";
+import { formatNaira } from "@/lib/money";
+import { CreditCard } from "lucide-react";
 
 export default async function SalaryAccountPage() {
   const { supabase, user } = await requireUser();
@@ -11,18 +15,29 @@ export default async function SalaryAccountPage() {
       .maybeSingle(),
     supabase.from("profiles").select("expected_salary_day").eq("id", user.id).maybeSingle(),
   ]);
+  const salaryBalance = account?.account_number ? await getLedgerAccountBalance(user.id, "salary_account") : 0;
   return <>
     <PageHeading title="Salary account" description="Your dedicated collection account for confirmed salary payments." />
     <div className="surface max-w-2xl p-6">
       {account?.account_number
         ? <>
-          <div className="eyebrow">Account details</div>
-          <h2 className="mt-2 text-xl font-semibold">{account.bank_name || "Salary account"}</h2>
-          <div className="mt-6 space-y-4">
-            <div><div className="text-xs text-muted">Account name</div><div className="mt-1">{account.account_name || "—"}</div></div>
-            <div><div className="text-xs text-muted">Account number</div><div className="mt-1 text-2xl font-bold tracking-widest">{account.account_number}</div></div>
-            <div><div className="text-xs text-muted">Provisioning status</div><div className="mt-1 capitalize">{account.status.replaceAll("_", " ")}{account.provider === "paystack_sandbox" ? " (sandbox test account)" : ""}</div></div>
-          </div>
+          <VirtualCard variant="salary" className="min-h-[250px]">
+            <div className="flex items-start justify-between gap-4">
+              <div><p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">PaySplit salary account</p><p className="mt-1 text-sm font-medium">{account.bank_name || "Collection account"}</p></div>
+              <span className="rounded-xl border border-white/20 bg-white/10 p-2.5"><CreditCard size={19} aria-hidden="true" /></span>
+            </div>
+            <div className="mt-7">
+              <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-white/70">Account number</p>
+              <p className="mt-1 text-2xl font-semibold tracking-[0.12em]">{account.account_number}</p>
+            </div>
+            <div className="mt-5 flex flex-wrap items-end justify-between gap-4 border-t border-white/20 pt-4">
+              <div><p className="text-[10px] font-medium uppercase tracking-[0.16em] text-white/65">Account name</p><p className="mt-1 text-sm font-medium">{account.account_name || "—"}</p></div>
+              <div className="text-right"><p className="text-[10px] font-medium uppercase tracking-[0.16em] text-white/65">Available balance</p><p className="mt-1 text-lg font-semibold">{formatNaira(salaryBalance)}</p></div>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-white/75">
+              <span>Provisioning · {account.status.replaceAll("_", " ")}{account.provider === "paystack_sandbox" ? " · Sandbox test account" : ""}</span>
+            </div>
+          </VirtualCard>
         </>
         : <>
           <h2 className="text-lg font-semibold">Salary account {account?.status === "provisioning" ? "is being prepared" : "not available yet"}</h2>

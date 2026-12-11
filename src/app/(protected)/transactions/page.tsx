@@ -1,14 +1,37 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PageHeading } from "@/components/page-heading";
+import { TransactionsTable, type TransactionTableRow } from "@/components/transactions-table";
 import { requireUser } from "@/lib/auth";
-import { formatNaira } from "@/lib/money";
+import {
+  formatTransactionReference,
+  formatTransactionStatus,
+  getTransactionAmountDirection,
+  getTransactionTypesForDirection,
+} from "@/lib/ledger-display";
+import { createAdminClient } from "@/lib/supabase/admin";
 
-const transactionTypes = ["salary_in", "wallet_allocation", "beneficiary_transfer", "wallet_to_salary", "reversal"] as const;
+const transactionTypes = [
+  "salary_in",
+  "salary_received",
+  "wallet_allocation",
+  "beneficiary_transfer",
+  "wallet_to_salary",
+  "fee",
+  "refund",
+  "reversal",
+] as const;
 const transactionStatuses = ["pending", "processing", "successful", "failed", "reversed", "uncertain"] as const;
-const pageSize = 50;
+const pageSize = 10;
+const emptyId = "00000000-0000-0000-0000-000000000000";
 type QueryValue = string | string[] | undefined;
 type PageSearchParams = Record<string, QueryValue>;
+type SplitItem = {
+  execution_id: string;
+  transaction_id: string | null;
+  transfer_reference: string | null;
+  destination_type: "wallet" | "beneficiary";
+  destination_id: string;
+};
 
 function first(value: QueryValue): string {
   return Array.isArray(value) ? value[0] || "" : value || "";
@@ -22,6 +45,20 @@ function validDate(value: string): boolean {
 
 function isOneOf<T extends readonly string[]>(value: string, values: T): value is T[number] {
   return values.some((candidate) => candidate === value);
+}
+
+function cleanLabel(value: string): string {
+  return value.trim().replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function walletLabel(name: string): string {
+  return /\bwallet$/i.test(name) ? name : `${name} Wallet`;
+}
+
+function metadataString(value: unknown, key: string): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const result = (value as Record<string, unknown>)[key];
+  return typeof result === "string" ? result : null;
 }
 
 async function destinationTransactionIds(
@@ -65,12 +102,14 @@ async function destinationTransactionIds(
 export default async function TransactionsPage({ searchParams }: { searchParams: Promise<PageSearchParams> }) {
   const { supabase, user } = await requireUser();
   const params = await searchParams;
+  const search = first(params.reference).trim().slice(0, 100);
+  const rawFlow = first(params.flow);
+  const flow = isOneOf(rawFlow, ["all", "in", "out"] as const) ? rawFlow : "all";
   const rawType = first(params.type);
   const rawStatus = first(params.status);
   const rawFrom = first(params.from);
   const rawTo = first(params.to);
   const rawPage = first(params.page);
-  const reference = first(params.reference).trim().slice(0, 100);
   const destination = first(params.destination);
   const type = isOneOf(rawType, transactionTypes) ? rawType : "";
   const status = isOneOf(rawStatus, transactionStatuses) ? rawStatus : "";
@@ -82,95 +121,204 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
     { data: wallets, error: walletsError },
     { data: beneficiaries, error: beneficiariesError },
   ] = await Promise.all([
-    supabase.from("wallets").select("id,name").eq("user_id", user.id).order("name"),
-    supabase.from("beneficiaries").select("id,name,bank_name,account_number_masked").eq("user_id", user.id).order("name"),
+    supabase.from("wallets").select("id,name,category").eq("user_id", user.id).order("name"),
+    supabase.from("beneficiaries").select("id,name,category,bank_name,account_number_masked").eq("user_id", user.id).order("name"),
   ]);
   if (walletsError || beneficiariesError) throw new Error("Could not load transaction filter destinations.");
+  const walletRows = wallets || [];
+  const beneficiaryRows = beneficiaries || [];
+  const walletById = new Map(walletRows.map((wallet) => [wallet.id, wallet]));
+  const beneficiaryById = new Map(beneficiaryRows.map((beneficiary) => [beneficiary.id, beneficiary]));
 
   let destinationIds: string[] | null = null;
   if (destination) destinationIds = await destinationTransactionIds(supabase, user.id, destination);
+  let matchingPublicReferenceIds: string[] | null = null;
+  const publicReferenceMatch = search.match(/^PAY-(\d{8})-(\d{4})$/i);
+  if (publicReferenceMatch) {
+    const day = `${publicReferenceMatch[1].slice(0, 4)}-${publicReferenceMatch[1].slice(4, 6)}-${publicReferenceMatch[1].slice(6, 8)}`;
+    if (validDate(day)) {
+      const nextDay = new Date(`${day}T00:00:00.000Z`);
+      nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      const { data: candidates, error: candidateError } = await supabase.from("transactions")
+        .select("id,created_at")
+        .eq("user_id", user.id)
+        .gte("created_at", `${day}T00:00:00.000Z`)
+        .lt("created_at", nextDay.toISOString())
+        .limit(10000);
+      if (candidateError) throw new Error("Could not search public transaction references.");
+      matchingPublicReferenceIds = (candidates || [])
+        .filter((candidate) => formatTransactionReference(candidate.id, candidate.created_at).toLowerCase() === search.toLowerCase())
+        .map((candidate) => candidate.id);
+    } else {
+      matchingPublicReferenceIds = [];
+    }
+  }
+
   let query = supabase.from("transactions")
-    .select("id,reference,type,description,status,amount_kobo,created_at", { count: "exact" })
+    .select("id,reference,type,description,status,amount_kobo,created_at,provider,provider_reference,split_execution_id,source_reference,metadata", { count: "exact" })
     .eq("user_id", user.id)
     .order("created_at", { ascending: false })
     .range((requestedPage - 1) * pageSize, requestedPage * pageSize - 1);
   if (type) query = query.eq("type", type);
   if (status) query = query.eq("status", status);
-  if (reference) query = query.ilike("reference", `%${reference}%`);
+  if (search) {
+    if (matchingPublicReferenceIds) {
+      query = matchingPublicReferenceIds.length ? query.in("id", matchingPublicReferenceIds) : query.eq("id", emptyId);
+    } else {
+      query = query.ilike("reference", `%${search}%`);
+    }
+  }
+  if (flow === "in") query = query.in("type", getTransactionTypesForDirection("credit"));
+  if (flow === "out") query = query.in("type", getTransactionTypesForDirection("debit"));
   if (from) query = query.gte("created_at", `${from}T00:00:00.000Z`);
   if (to) {
     const endExclusive = new Date(`${to}T00:00:00.000Z`);
     endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
     query = query.lt("created_at", endExclusive.toISOString());
   }
-  if (destinationIds) query = destinationIds.length ? query.in("id", destinationIds) : query.eq("id", "00000000-0000-0000-0000-000000000000");
+  if (destinationIds) query = destinationIds.length ? query.in("id", destinationIds) : query.eq("id", emptyId);
+  if (matchingPublicReferenceIds?.length === 0) query = query.eq("id", emptyId);
   const { data: transactions, count, error: transactionsError } = await query;
   if (transactionsError) throw new Error("Could not load transaction history.");
 
   const pageCount = Math.max(1, Math.ceil((count || 0) / pageSize));
-  if (requestedPage > pageCount) {
-    const search = new URLSearchParams();
-    if (type) search.set("type", type);
-    if (status) search.set("status", status);
-    if (destination) search.set("destination", destination);
-    if (reference) search.set("reference", reference);
-    if (from) search.set("from", from);
-    if (to) search.set("to", to);
-    search.set("page", String(pageCount));
-    redirect(`/transactions?${search.toString()}`);
-  }
-
-  const pageHref = (page: number) => {
-    const search = new URLSearchParams();
-    if (type) search.set("type", type);
-    if (status) search.set("status", status);
-    if (destination) search.set("destination", destination);
-    if (reference) search.set("reference", reference);
-    if (from) search.set("from", from);
-    if (to) search.set("to", to);
-    search.set("page", String(page));
-    return `/transactions?${search.toString()}`;
+  const buildHref = (nextPage: number, nextFlow = flow) => {
+    const queryParams = new URLSearchParams();
+    if (search) queryParams.set("reference", search);
+    if (nextFlow !== "all") queryParams.set("flow", nextFlow);
+    if (type) queryParams.set("type", type);
+    if (status) queryParams.set("status", status);
+    if (destination) queryParams.set("destination", destination);
+    if (from) queryParams.set("from", from);
+    if (to) queryParams.set("to", to);
+    queryParams.set("page", String(nextPage));
+    return `/transactions?${queryParams.toString()}`;
   };
-  const exportRange = `${from ? `&from=${encodeURIComponent(from)}` : ""}${to ? `&to=${encodeURIComponent(to)}` : ""}`;
-  return <>
-    <PageHeading title="Transactions" description="Filter, inspect, and download a ledger-backed history of your financial activity." />
-    <form method="get" className="surface mb-5 grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
-      <label className="text-sm text-muted">Type<select name="type" defaultValue={type} className="input mt-1"><option value="">All types</option>{transactionTypes.map((option) => <option key={option} value={option}>{option.replaceAll("_", " ")}</option>)}</select></label>
-      <label className="text-sm text-muted">Status<select name="status" defaultValue={status} className="input mt-1"><option value="">All statuses</option>{transactionStatuses.map((option) => <option key={option} value={option}>{option}</option>)}</select></label>
-      <label className="text-sm text-muted">Destination<select name="destination" defaultValue={destination} className="input mt-1"><option value="">All destinations</option><optgroup label="Wallets">{wallets?.map((wallet) => <option key={wallet.id} value={`wallet:${wallet.id}`}>{wallet.name}</option>)}</optgroup><optgroup label="Beneficiaries">{beneficiaries?.map((beneficiary) => <option key={beneficiary.id} value={`beneficiary:${beneficiary.id}`}>{beneficiary.name} — {beneficiary.bank_name} ({beneficiary.account_number_masked})</option>)}</optgroup></select></label>
-      <label className="text-sm text-muted">Reference search<input name="reference" defaultValue={reference} className="input mt-1" maxLength={100} placeholder="Search reference" /></label>
-      <label className="text-sm text-muted">From date<input type="date" name="from" defaultValue={from} className="input mt-1" /></label>
-      <label className="text-sm text-muted">To date<input type="date" name="to" defaultValue={to} className="input mt-1" /></label>
-      <div className="flex items-end gap-3"><button className="btn-primary" type="submit">Apply filters</button><Link href="/transactions" className="btn-secondary">Clear</Link></div>
-      <div className="flex items-end gap-3"><a className="text-sm text-sky-700" href={`/api/statements/export?format=csv${exportRange}`}>Download CSV</a><a className="text-sm text-sky-700" href={`/api/statements/export?format=pdf${exportRange}`}>Download PDF</a></div>
-    </form>
+  if (requestedPage > pageCount) redirect(buildHref(pageCount));
 
-    <div className="surface overflow-hidden">
-      <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm">
-        <thead className="bg-slate-50 text-xs text-muted"><tr><th className="p-4">Description</th><th>Reference</th><th>Type</th><th>Date</th><th>Status</th><th className="p-4 text-right">Amount</th></tr></thead>
-        <tbody>{transactions?.map((transaction) => <tr key={transaction.id} className="border-t border-line">
-          <td className="p-4"><Link className="font-medium hover:text-sky-700" href={`/transactions/${transaction.id}`}>{transaction.description || transaction.type.replaceAll("_", " ")}</Link></td>
-          <td className="text-muted">{transaction.reference}</td><td className="capitalize text-muted">{transaction.type.replaceAll("_", " ")}</td>
-          <td className="text-muted">{new Date(transaction.created_at).toLocaleString("en-NG")}</td>
-          <td><span className="rounded-full bg-slate-500/10 px-2 py-1 text-xs">{transaction.status}</span></td>
-          <td className="p-4 text-right font-semibold">{formatNaira(String(transaction.amount_kobo))}</td>
-        </tr>)}</tbody>
-      </table></div>
-      {!transactions?.length && <div className="p-12 text-center text-sm text-muted">No transactions match these filters.</div>}
-    </div>
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
-      <p>
-        {count ? `Showing ${(requestedPage - 1) * pageSize + 1}-${Math.min(requestedPage * pageSize, count)} of ${count}` : "No transactions"}
-      </p>
-      <div className="flex items-center gap-2">
-        {requestedPage > 1
-          ? <Link href={pageHref(requestedPage - 1)} className="btn-secondary">Previous</Link>
-          : <span className="btn-secondary cursor-not-allowed opacity-50">Previous</span>}
-        <span className="px-2">Page {requestedPage} of {pageCount}</span>
-        {requestedPage < pageCount
-          ? <Link href={pageHref(requestedPage + 1)} className="btn-secondary">Next</Link>
-          : <span className="btn-secondary cursor-not-allowed opacity-50">Next</span>}
-      </div>
-    </div>
+  const transactionRows = transactions || [];
+  const executionIds = [...new Set(transactionRows.flatMap((transaction) => transaction.split_execution_id ? [transaction.split_execution_id] : []))];
+  let splitItems: SplitItem[] = [];
+  if (executionIds.length > 0) {
+    const { data, error } = await createAdminClient().from("split_execution_items")
+      .select("execution_id,transaction_id,transfer_reference,destination_type,destination_id")
+      .in("execution_id", executionIds);
+    if (error) throw new Error("Could not load transaction destinations.");
+    splitItems = data || [];
+  }
+  const splitItemByTransaction = new Map(splitItems.flatMap((item) => item.transaction_id ? [[item.transaction_id, item] as const] : []));
+  const splitItemByTransfer = new Map(splitItems.flatMap((item) => item.transfer_reference
+    ? [[`${item.execution_id}:${item.transfer_reference}`, item] as const]
+    : []));
+
+  const rows: TransactionTableRow[] = transactionRows.map((transaction) => {
+    const linkedSplitItem = splitItemByTransaction.get(transaction.id)
+      || (transaction.split_execution_id && transaction.source_reference
+        ? splitItemByTransfer.get(`${transaction.split_execution_id}:${transaction.source_reference}`)
+        : undefined);
+    let destinationLabel = "Salary account";
+    let destinationKind: TransactionTableRow["destinationKind"] = "salary";
+    let category = "Salary";
+
+    if (linkedSplitItem?.destination_type === "wallet") {
+      const wallet = walletById.get(linkedSplitItem.destination_id);
+      destinationLabel = wallet ? walletLabel(wallet.name) : "Wallet";
+      destinationKind = "wallet";
+      category = wallet ? cleanLabel(wallet.category) : "Wallet";
+    } else if (linkedSplitItem?.destination_type === "beneficiary") {
+      const beneficiary = beneficiaryById.get(linkedSplitItem.destination_id);
+      destinationLabel = beneficiary ? `Transfer to ${beneficiary.name}` : "Beneficiary transfer";
+      destinationKind = "beneficiary";
+      category = beneficiary ? cleanLabel(beneficiary.category) : "Transfer";
+    } else if (transaction.type === "wallet_to_salary") {
+      const walletId = metadataString(transaction.metadata, "wallet_id");
+      const wallet = walletId ? walletById.get(walletId) : undefined;
+      destinationLabel = wallet ? `Split from ${wallet.name}` : "Salary account";
+      destinationKind = wallet ? "wallet" : "salary";
+      category = "Salary";
+    } else if (transaction.type === "salary_in" || transaction.type === "salary_received") {
+      destinationLabel = "Salary account";
+      category = "Salary";
+    } else if (transaction.type === "reversal") {
+      destinationLabel = "Salary account";
+      category = "Reversal";
+    } else if (transaction.type === "fee") {
+      destinationLabel = "Service provider";
+      destinationKind = "other";
+      category = "Fees";
+    } else if (transaction.type === "refund") {
+      destinationLabel = "Salary account";
+      category = "Refund";
+    } else if (transaction.type === "beneficiary_transfer") {
+      destinationLabel = "Beneficiary transfer";
+      destinationKind = "beneficiary";
+      category = "Transfer";
+    }
+
+    return {
+      id: transaction.id,
+      reference: formatTransactionReference(transaction.id, transaction.created_at),
+      rawReference: transaction.reference,
+      destination: destinationLabel,
+      destinationKind,
+      category,
+      createdAt: transaction.created_at,
+      status: transaction.status,
+      amountKobo: String(transaction.amount_kobo),
+      direction: getTransactionAmountDirection(transaction.type),
+      type: transaction.type,
+      description: transaction.description,
+      provider: transaction.provider,
+      providerReference: transaction.provider_reference,
+    };
+  });
+
+  const exportRange = `${from ? `&from=${encodeURIComponent(from)}` : ""}${to ? `&to=${encodeURIComponent(to)}` : ""}`;
+  const visiblePages = pageCount <= 6
+    ? Array.from({ length: pageCount }, (_, index) => index + 1)
+    : requestedPage <= 3
+      ? [1, 2, 3, 4, 5, pageCount]
+      : requestedPage >= pageCount - 2
+        ? [1, pageCount - 4, pageCount - 3, pageCount - 2, pageCount - 1, pageCount]
+        : [1, requestedPage - 1, requestedPage, requestedPage + 1, pageCount];
+  const typeOptions = transactionTypes.map((value) => ({ value, label: formatTransactionStatus(value) }));
+  const statusOptions = transactionStatuses.map((value) => ({ value, label: formatTransactionStatus(value) }));
+  const destinationOptions = [
+    ...walletRows.map((wallet) => ({ value: `wallet:${wallet.id}`, label: walletLabel(wallet.name) })),
+    ...beneficiaryRows.map((beneficiary) => ({ value: `beneficiary:${beneficiary.id}`, label: beneficiary.name })),
+  ];
+
+  return <>
+    <PageHeading
+      title="Transactions"
+      description="Review and track your money in, money out, and wallet activity."
+      action={<a href={`/api/statements/export?format=csv${exportRange}`} className="btn-primary whitespace-nowrap">Export Statement CSV</a>}
+    />
+    <TransactionsTable
+      rows={rows}
+      flow={flow}
+      search={search}
+      type={type}
+      status={status}
+      destination={destination}
+      from={from}
+      to={to}
+      typeOptions={typeOptions}
+      statusOptions={statusOptions}
+      destinationOptions={destinationOptions}
+      count={count || 0}
+      page={requestedPage}
+      pageCount={pageCount}
+      pageLinks={visiblePages.map((page) => ({ page, href: buildHref(page) }))}
+      previousHref={requestedPage > 1 ? buildHref(requestedPage - 1) : null}
+      nextHref={requestedPage < pageCount ? buildHref(requestedPage + 1) : null}
+      csvHref={`/api/statements/export?format=csv${exportRange}`}
+      pdfHref={`/api/statements/export?format=pdf${exportRange}`}
+      flowTabs={[
+        { key: "all", label: "All", href: buildHref(1, "all") },
+        { key: "in", label: "Money in", href: buildHref(1, "in") },
+        { key: "out", label: "Money out", href: buildHref(1, "out") },
+      ]}
+    />
   </>;
 }

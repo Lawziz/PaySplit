@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 
 type NotificationCardProps = {
   notification: {
@@ -22,6 +23,7 @@ function detailValue(value: unknown): string {
 export function NotificationCard({ notification }: NotificationCardProps) {
   const [readAt, setReadAt] = useState(notification.read_at);
   const [error, setError] = useState("");
+  const router = useRouter();
 
   async function markAsRead() {
     setError("");
@@ -33,6 +35,7 @@ export function NotificationCard({ notification }: NotificationCardProps) {
         return;
       }
       setReadAt(result.notification.read_at);
+      router.refresh();
     } catch {
       setError("Could not reach PaySplit to mark this notification as read. Try again.");
     }

@@ -40,7 +40,8 @@ export function WalletForm({ wallet }: { wallet?: WalletInput }) {
         setError(body.error || "Could not save wallet.");
         return;
       }
-      router.push(wallet ? `/wallets/${wallet.id}` : "/wallets");
+      if (wallet) router.push(`/wallets/${wallet.id}`);
+      else router.replace("/wallets");
       router.refresh();
     } catch {
       setError("Could not save wallet. Check your connection and try again.");

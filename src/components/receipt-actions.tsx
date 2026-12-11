@@ -1,47 +1,49 @@
 "use client";
 
-type ReceiptData = {
-  reference: string;
-  type: string;
-  description: string | null;
-  status: string;
-  amountKobo: string;
-  createdAt: string;
-  provider: string | null;
-  providerReference: string | null;
-  metadata: Record<string, unknown>;
-  ledgerEntries: Array<{ accountCode: string; direction: string; amountKobo: string }>;
-};
+import { buildReceiptSvg, type ReceiptImageData } from "@/lib/receipt-image";
 
-export function ReceiptActions({ receipt }: { receipt: ReceiptData }) {
+export function ReceiptActions({ receipt }: { receipt: ReceiptImageData }) {
   function downloadReceipt() {
-    const text = [
-      "PaySplit transaction receipt",
-      `Reference: ${receipt.reference}`,
-      `Type: ${receipt.type}`,
-      `Description: ${receipt.description || "—"}`,
-      `Status: ${receipt.status}`,
-      `Amount: ${receipt.amountKobo} kobo`,
-      `Created: ${receipt.createdAt}`,
-      `Provider: ${receipt.provider || "—"}`,
-      `Provider reference: ${receipt.providerReference || "—"}`,
-      "",
-      "Ledger entries:",
-      ...receipt.ledgerEntries.map((entry) => `${entry.accountCode} ${entry.direction} ${entry.amountKobo} kobo`),
-      "",
-      "Audit metadata:",
-      JSON.stringify(receipt.metadata, null, 2),
-    ].join("\n");
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `paysplit-receipt-${receipt.reference.replace(/[^a-zA-Z0-9_-]/g, "_")}.txt`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    const svg = buildReceiptSvg(receipt);
+    const svgBlob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+    const svgUrl = URL.createObjectURL(svgBlob);
+
+    const img = new Image();
+    img.onload = () => {
+      const scale = 2; // 2x scale keeps text sharp on high-DPI screens
+      const canvas = document.createElement("canvas");
+      canvas.width = (img.width || 800) * scale;
+      canvas.height = (img.height || 1000) * scale;
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0);
+      URL.revokeObjectURL(svgUrl);
+
+      canvas.toBlob((pngBlob) => {
+        if (!pngBlob) return;
+        const pngUrl = URL.createObjectURL(pngBlob);
+        const anchor = document.createElement("a");
+        anchor.href = pngUrl;
+        anchor.download = `paysplit-receipt-${receipt.reference.replace(/[^a-zA-Z0-9_-]/g, "_")}.png`;
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+      }, "image/png");
+    };
+
+    img.src = svgUrl;
   }
 
-  return <div className="print:hidden flex flex-wrap gap-3">
-    <button type="button" onClick={downloadReceipt} className="btn-secondary">Download receipt</button>
-    <button type="button" onClick={() => window.print()} className="btn-primary">Print / Save as PDF</button>
-  </div>;
+  return (
+    <div className="receipt-print-hide flex flex-wrap gap-3">
+      <button type="button" onClick={downloadReceipt} className="btn-secondary">
+        Download receipt as image
+      </button>
+      <button type="button" onClick={() => window.print()} className="btn-primary">
+        Print / Save as PDF
+      </button>
+    </div>
+  );
 }

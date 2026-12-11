@@ -49,6 +49,7 @@ export interface LedgerAccountBalance {
 
 export interface LedgerActivity {
   id: string;
+  transactionId: string;
   reference: string;
   accountCode: string;
   direction: LedgerDirection;
@@ -274,6 +275,7 @@ export async function getLedgerAccountTransactions(
     if (!ledger || !transaction) return [];
     return [{
       id: entry.id,
+      transactionId: transaction.id,
       reference: ledger.reference,
       accountCode,
       direction: entry.direction,
@@ -281,7 +283,7 @@ export async function getLedgerAccountTransactions(
       transactionType: transaction.type,
       status: transaction.status,
       description: transaction.description || ledger.description,
-      createdAt: transaction.created_at || entry.created_at,
+      createdAt: transaction.created_at,
     }];
   });
 }
@@ -351,6 +353,7 @@ export async function getUserLedgerActivity(
     if (!ledger || !transaction || !accountCode) return [];
     return [{
       id: entry.id,
+      transactionId: transaction.id,
       reference: ledger.reference,
       accountCode,
       direction: entry.direction,
@@ -358,7 +361,7 @@ export async function getUserLedgerActivity(
       transactionType: transaction.type,
       status: transaction.status,
       description: transaction.description || ledger.description,
-      createdAt: transaction.created_at || entry.created_at,
+      createdAt: transaction.created_at,
     }];
   });
 }
