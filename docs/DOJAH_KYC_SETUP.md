@@ -33,23 +33,6 @@ SUPABASE_SERVICE_ROLE_KEY=your_server_only_service_role_key
 PII_ENCRYPTION_KEY=base64_encoded_32_byte_key
 ```
 
-Generate an encryption key once and keep it stable. Do not regenerate it after storing encrypted identifiers unless you first decrypt and re-encrypt all existing records with a controlled key-rotation procedure:
-
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-```
-
-Never commit `.env.local`, put the service-role key in a `NEXT_PUBLIC_` variable, log BVN/NIN values, or copy production identifiers into test environments.
-
-## Supabase migration
-
-Run these files in order in Supabase SQL Editor:
-
-1. `supabase/migrations/0001_initial_schema.sql`
-2. `supabase/migrations/0002_kyc_verification.sql`
-3. `supabase/migrations/0003_provider_kyc_salary_accounts.sql`
-
-The KYC migrations add encrypted verification records, read-only user RLS, server-issued widget references, and a system actor for automated audit entries. Profile update grants prevent a customer from self-approving KYC or changing their role.
 
 ## Provider endpoints used
 

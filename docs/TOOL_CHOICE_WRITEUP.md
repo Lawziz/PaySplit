@@ -32,4 +32,4 @@ Resend provides transactional email delivery for verification, salary pay-in, sp
 
 Vercel is the deployment target for the Next.js application and its request-driven server handlers. GitHub Actions invokes the secured `/api/cron/tick` endpoint on a schedule for pay-cycle processing, transfer reconciliation and email retry work. This separates recurring scheduling from application instances that may scale to zero. The workflow sends `Authorization: Bearer <CRON_SECRET>`; configure the matching GitHub secret and the `PAYSPLIT_BASE_URL` repository variable.
 
-Protect production environment variables with the hosting platform's secret store, keep test and live provider credentials isolated, and verify webhook, cron, backup and recovery configuration before processing real funds.
+
