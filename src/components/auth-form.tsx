@@ -34,29 +34,43 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           setBusy(false);
           return;
         }
+
         if (password.length < 10) {
           setMessage("Use at least 10 characters for your password.");
           setBusy(false);
           return;
         }
 
+        const appUrl = (
+          process.env.NEXT_PUBLIC_APP_URL || window.location.origin
+        ).replace(/\/$/, "");
+
         const { error } = await supabase.auth.signUp({
           email,
           password,
           options: {
-            data: { first_name: firstName, last_name: lastName },
-            emailRedirectTo: `${window.location.origin}/auth/callback`,
+            data: {
+              first_name: firstName,
+              last_name: lastName,
+            },
+            emailRedirectTo: `${appUrl}/auth/callback`,
           },
         });
 
         if (error) {
           setMessage(error.message);
         } else {
-          setMessage("Account created. Check your email for the verification link before signing in.");
+          setMessage(
+            "Account created. Check your email for the verification link before signing in."
+          );
         }
+
         setBusy(false);
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
 
         if (error) {
           setMessage(error.message);
@@ -64,7 +78,6 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           return;
         }
 
-        // Keep busy=true while Next.js navigates to /dashboard
         router.push("/dashboard");
         router.refresh();
       }
@@ -95,18 +108,35 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <div className="grid grid-cols-2 gap-3">
           <label className="text-sm text-slate-700">
             First name
-            <input name="firstName" required className="input mt-2" autoComplete="given-name" />
+            <input
+              name="firstName"
+              required
+              className="input mt-2"
+              autoComplete="given-name"
+            />
           </label>
+
           <label className="text-sm text-slate-700">
             Last name
-            <input name="lastName" required className="input mt-2" autoComplete="family-name" />
+            <input
+              name="lastName"
+              required
+              className="input mt-2"
+              autoComplete="family-name"
+            />
           </label>
         </div>
       )}
 
       <label className="block text-sm text-slate-700">
         Email address
-        <input name="email" type="email" required className="input mt-2" autoComplete="email" />
+        <input
+          name="email"
+          type="email"
+          required
+          className="input mt-2"
+          autoComplete="email"
+        />
       </label>
 
       <label className="block text-sm text-slate-700">
@@ -142,7 +172,11 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       )}
 
       {message && (
-        <p role="status" aria-live="polite" className="rounded-lg bg-sky-50 p-3 text-sm text-sky-800">
+        <p
+          role="status"
+          aria-live="polite"
+          className="rounded-lg bg-sky-50 p-3 text-sm text-sky-800"
+        >
           {message}
         </p>
       )}
@@ -153,7 +187,14 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         aria-busy={busy}
         className="btn-primary inline-flex w-full items-center justify-center gap-2 disabled:cursor-wait disabled:opacity-70"
       >
-        {busy && <LoaderCircle size={18} aria-hidden="true" className="animate-spin" />}
+        {busy && (
+          <LoaderCircle
+            size={18}
+            aria-hidden="true"
+            className="animate-spin"
+          />
+        )}
+
         {busy
           ? mode === "login"
             ? "Signing in…"

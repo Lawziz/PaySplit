@@ -133,9 +133,7 @@ npm run build
 4. Configure a verified Resend sender and GitHub Actions cron secrets/variables, then verify email retry and transfer reconciliation. Expected salary dates are informational and do not trigger splits.
 5. Add integration and end-to-end tests against provider sandboxes; complete security review before live money movement.
 
-## Architecture and tool choices
 
-See [docs/TOOL_CHOICE_WRITEUP.md](./docs/TOOL_CHOICE_WRITEUP.md) for the architecture rationale and provider boundaries.
 
 ## Design reference
 
