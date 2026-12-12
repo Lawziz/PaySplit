@@ -2,6 +2,44 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+export interface NotificationPreferences {
+  salaryPayins: boolean;
+  kycUpdates: boolean;
+  splitExecutions: boolean;
+  outboundTransfers: boolean;
+}
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  salaryPayins: true,
+  kycUpdates: true,
+  splitExecutions: true,
+  outboundTransfers: true,
+};
+
+export function resolveNotificationPreferences(raw: unknown): NotificationPreferences {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  }
+  const prefs = raw as Record<string, unknown>;
+  return {
+    salaryPayins: prefs.salaryPayins !== false,
+    kycUpdates: prefs.kycUpdates !== false,
+    splitExecutions: prefs.splitExecutions !== false,
+    outboundTransfers: prefs.outboundTransfers !== false,
+  };
+}
+
+function isEmailEnabledForEvent(eventKey: string, prefs: NotificationPreferences): boolean {
+  const key = eventKey.toLowerCase();
+  if (key.startsWith("split-execution:")) return prefs.splitExecutions;
+  if (key.startsWith("beneficiary-transfer:") || key.startsWith("outbound-transfer:")) {
+    return prefs.outboundTransfers;
+  }
+  if (key.startsWith("kyc:") || key.startsWith("verification:")) return prefs.kycUpdates;
+  if (key.startsWith("salary") || key.startsWith("payin:")) return prefs.salaryPayins;
+  return true;
+}
+
 export interface UserNotificationInput {
   userId: string;
   eventKey: string;
@@ -153,6 +191,11 @@ export async function publishUserNotification(input: UserNotificationInput): Pro
   if (authError) throw new Error("Could not load the notification recipient.");
   const email = authUser.user?.email;
   if (!email) return { notificationId, emailStatus: "skipped" };
+
+  const preferences = resolveNotificationPreferences(authUser.user?.user_metadata?.notification_preferences);
+  if (!isEmailEnabledForEvent(input.eventKey, preferences)) {
+    return { notificationId, emailStatus: "skipped" };
+  }
 
   const bodies = emailBodies(input.title, input.body);
   const { error: emailInsertError } = await admin.from("notification_email_deliveries").insert({

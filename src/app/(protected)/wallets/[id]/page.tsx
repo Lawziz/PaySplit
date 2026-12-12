@@ -71,10 +71,20 @@ export default async function WalletDetailPage(context: RouteContext) {
     <section className="surface mt-5 p-6">
       <h2 className="font-semibold">Recent wallet activity</h2>
       {activity.length ? <div className="mt-4 divide-y divide-line">
-        {activity.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <div><p className="text-sm font-medium">{item.description || item.transactionType.replaceAll("_", " ")}</p><p className="mt-1 text-xs text-muted">{new Date(item.createdAt).toLocaleString("en-NG")} · <span title={item.reference}>{formatTransactionReference(item.transactionId, item.createdAt)}</span></p></div>
-          <div className="text-right"><p className={`text-sm font-semibold ${item.direction === "credit" ? "text-emerald-700" : "text-rose-700"}`}>{item.direction === "credit" ? "+" : "-"}{formatNaira(item.amountKobo)}</p><p className="mt-1 text-xs capitalize text-muted">{item.status}</p></div>
-        </div>)}
+        {activity.map((item) => {
+          const isWalletToSalary = item.transactionType === "wallet_to_salary";
+          const prefix = isWalletToSalary ? "" : item.direction === "credit" ? "+" : "-";
+          const amountToneClass = isWalletToSalary
+            ? "text-slate-800"
+            : item.direction === "credit"
+              ? "text-emerald-700"
+              : "text-rose-700";
+
+          return <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div><p className="text-sm font-medium">{item.description || item.transactionType.replaceAll("_", " ")}</p><p className="mt-1 text-xs text-muted">{new Date(item.createdAt).toLocaleString("en-NG")} · <span title={item.reference}>{formatTransactionReference(item.transactionId, item.createdAt)}</span></p></div>
+            <div className="text-right"><p className={`text-sm font-semibold tabular-nums ${amountToneClass}`}>{prefix}{formatNaira(item.amountKobo)}</p><p className="mt-1 text-xs capitalize text-muted">{item.status}</p></div>
+          </div>;
+        })}
       </div> : <p className="mt-3 text-sm text-muted">No ledger activity for this wallet yet.</p>}
     </section>
   </>;

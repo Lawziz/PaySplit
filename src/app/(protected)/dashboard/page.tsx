@@ -139,7 +139,6 @@ export default async function DashboardPage() {
     <section className="surface mt-5 p-5 md:p-6">
       <div className="flex items-center justify-between"><div><h2 className="font-semibold">Recent ledger activity</h2><p className="mt-1 text-xs text-muted">Every item is sourced from a posted ledger entry</p></div><Link href="/transactions" className="text-sm text-sky-700">Full history</Link></div>
       {ledgerActivity.length ? <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead className="text-xs text-muted"><tr><th className="py-3">Reference</th><th>Destination</th><th>Category</th><th>Date</th><th>Status</th><th className="text-right">Amount</th></tr></thead><tbody>{ledgerActivity.map((activity) => {
-        const isCredit = activity.direction === "credit";
         const walletId = activity.accountCode.startsWith("wallet:") ? activity.accountCode.slice("wallet:".length) : null;
         const wallet = walletId ? allWallets.find((item) => item.id === walletId) : undefined;
         const category = wallet?.category || (activity.transactionType.startsWith("salary") ? "Salary" : formatTransactionStatus(activity.transactionType));
@@ -149,13 +148,26 @@ export default async function DashboardPage() {
           : statusTone === "declined"
             ? "bg-rose-100 text-rose-800"
             : "bg-slate-100 text-slate-700";
+
+        const isInternalWalletMove =
+          activity.transactionType === "wallet_allocation" ||
+          activity.transactionType === "wallet_to_salary" ||
+          Boolean(walletId);
+        const isCredit = !isInternalWalletMove && activity.direction === "credit";
+        const amountPrefix = isInternalWalletMove ? "" : isCredit ? "+" : "-";
+        const amountClass = isInternalWalletMove
+          ? "text-slate-700"
+          : isCredit
+            ? "text-emerald-700"
+            : "text-rose-700";
+
         return <tr key={activity.id} className="border-t border-line">
           <td className="py-4 text-xs font-medium text-slate-700" title={activity.reference}>{formatTransactionReference(activity.transactionId, activity.createdAt)}</td>
           <td className="text-muted">{wallet ? `${wallet.name}${/\bwallet$/i.test(wallet.name) ? "" : " Wallet"}` : formatLedgerAccountLabel(activity.accountCode, walletNames)}</td>
           <td><span className="rounded-lg border border-line bg-white px-2 py-1 text-xs">{category}</span></td>
           <td className="whitespace-nowrap text-xs text-muted">{formatTransactionDate(activity.createdAt)}</td>
           <td><span className={`rounded-full px-2 py-1 text-xs ${statusClass}`}>{formatTransactionStatus(activity.status)}</span></td>
-          <td className={`text-right font-semibold tabular-nums ${isCredit ? "text-emerald-700" : "text-rose-700"}`}>{isCredit ? "+" : "-"}{formatNaira(activity.amountKobo)}</td>
+          <td className={`text-right font-semibold tabular-nums ${amountClass}`}>{amountPrefix}{formatNaira(activity.amountKobo)}</td>
         </tr>;
       })}</tbody></table></div>
         : <div className="py-10 text-center text-sm text-muted">No ledger activity has been posted yet.</div>}

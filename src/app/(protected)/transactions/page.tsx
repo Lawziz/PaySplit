@@ -20,6 +20,7 @@ const transactionTypes = [
   "refund",
   "reversal",
 ] as const;
+const internalWalletTypes = new Set(["wallet_allocation", "wallet_to_salary"]);
 const transactionStatuses = ["pending", "processing", "successful", "failed", "reversed", "uncertain"] as const;
 const pageSize = 10;
 const emptyId = "00000000-0000-0000-0000-000000000000";
@@ -168,8 +169,18 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       query = query.ilike("reference", `%${search}%`);
     }
   }
-  if (flow === "in") query = query.in("type", getTransactionTypesForDirection("credit"));
-  if (flow === "out") query = query.in("type", getTransactionTypesForDirection("debit"));
+  if (flow === "in") {
+    query = query.in(
+      "type",
+      getTransactionTypesForDirection("credit").filter((t) => !internalWalletTypes.has(t)),
+    );
+  }
+  if (flow === "out") {
+    query = query.in(
+      "type",
+      getTransactionTypesForDirection("debit").filter((t) => !internalWalletTypes.has(t)),
+    );
+  }
   if (from) query = query.gte("created_at", `${from}T00:00:00.000Z`);
   if (to) {
     const endExclusive = new Date(`${to}T00:00:00.000Z`);
@@ -255,6 +266,9 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       category = "Transfer";
     }
 
+    const isInternalWalletMove =
+      internalWalletTypes.has(transaction.type) || destinationKind === "wallet";
+
     return {
       id: transaction.id,
       reference: formatTransactionReference(transaction.id, transaction.created_at),
@@ -265,7 +279,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       createdAt: transaction.created_at,
       status: transaction.status,
       amountKobo: String(transaction.amount_kobo),
-      direction: getTransactionAmountDirection(transaction.type),
+      direction: isInternalWalletMove ? null : getTransactionAmountDirection(transaction.type),
       type: transaction.type,
       description: transaction.description,
       provider: transaction.provider,

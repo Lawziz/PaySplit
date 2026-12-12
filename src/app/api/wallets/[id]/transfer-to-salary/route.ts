@@ -3,6 +3,8 @@ import { z } from "zod";
 import { apiUser, badRequest } from "@/app/api/_utils";
 import { postWalletToSalary } from "@/lib/domain/ledger";
 import { EligibilityError, requireApprovedKyc } from "@/lib/guards/eligibility";
+import { formatNaira } from "@/lib/money";
+import { publishUserNotification } from "@/lib/notifications/service";
 
 const transferSchema = z.object({
   amountKobo: z.number().int().positive().safe(),
@@ -29,6 +31,26 @@ export async function POST(request: Request, context: RouteContext) {
   const reference = `wallet-to-salary:${auth.user.id}:${walletId}:${parsed.data.idempotencyKey}`;
   try {
     const data = await postWalletToSalary(auth.user.id, walletId, reference, parsed.data.amountKobo);
+    const formattedAmount = formatNaira(parsed.data.amountKobo);
+
+    try {
+      await publishUserNotification({
+        userId: auth.user.id,
+        eventKey: `wallet-to-salary:${parsed.data.idempotencyKey}`,
+        title: "Wallet funds moved to salary account",
+        body: `${formattedAmount} was moved from your wallet to your salary account.`,
+        subject: `Wallet transfer to salary account — ${formattedAmount}`,
+        metadata: {
+          walletId,
+          reference,
+          amountKobo: String(parsed.data.amountKobo),
+          transfer: data,
+        },
+      });
+    } catch (notificationError) {
+      console.error("Failed to publish wallet-to-salary notification:", notificationError);
+    }
+
     return NextResponse.json({ data, reference });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

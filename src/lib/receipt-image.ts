@@ -10,8 +10,10 @@ export type ReceiptImageData = {
   createdAt: string;
   provider: string | null;
   providerReference: string | null;
-  ledgerEntries: Array<{ accountCode: string; direction: string; amountKobo: string }>;
+  ledgerEntries?: Array<{ accountCode: string; direction: string; amountKobo: string }>;
 };
+
+const INTERNAL_WALLET_TYPES = new Set(["wallet_allocation", "wallet_to_salary"]);
 
 function escapeXml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
@@ -59,10 +61,11 @@ export function buildReceiptSvg(receipt: ReceiptImageData): string {
     lines.forEach((line, index) => {
       content.push(`<text x="788" y="${y + index * 25}" fill="#0f172a" font-size="17" font-weight="600" text-anchor="end">${escapeXml(line)}</text>`);
     });
-    y += Math.max(52, lines.length * 25 + 14);
+    y += Math.max(60, lines.length * 25 + 14);
   }
 
-  const amountDirection = getTransactionAmountDirection(receipt.type);
+  const isInternalWalletMove = INTERNAL_WALLET_TYPES.has(receipt.type);
+  const amountDirection = isInternalWalletMove ? null : getTransactionAmountDirection(receipt.type);
   const signedAmount = `${amountDirection ? (amountDirection === "credit" ? "+" : "-") : ""}${formatNaira(receipt.amountKobo)}`;
   const statusTone = getTransactionStatusTone(receipt.status);
   const statusFill = statusTone === "success" ? "#dcfce7" : statusTone === "declined" ? "#ffe4e6" : "#e2e8f0";
@@ -77,25 +80,27 @@ export function buildReceiptSvg(receipt: ReceiptImageData): string {
 
   y += 20;
   content.push(`<line x1="112" y1="${y}" x2="788" y2="${y}" stroke="#e2e8f0"/>`);
-  y += 44;
-  content.push(`<text x="112" y="${y}" fill="#0f172a" font-size="20" font-weight="700">Ledger breakdown</text>`);
   y += 38;
 
-  for (const entry of receipt.ledgerEntries) {
-    const accountLines = wrapText(entry.accountCode, 48);
-    const entryAmount = `${entry.direction === "credit" ? "+" : "-"}${formatNaira(entry.amountKobo)}`;
-    accountLines.forEach((line, index) => {
-      content.push(`<text x="112" y="${y + index * 24}" fill="#334155" font-size="16">${escapeXml(line)}</text>`);
-    });
-    content.push(`<text x="788" y="${y}" fill="${entry.direction === "credit" ? "#047857" : "#be123c"}" font-size="16" font-weight="700" text-anchor="end">${escapeXml(entryAmount)}</text>`);
-    y += Math.max(42, accountLines.length * 24 + 8);
-  }
+  const supportLines = wrapText(
+    "For more information, please contact us: 070 100 2000, support@PaySplit.com",
+    76,
+  );
+  supportLines.forEach((line, index) => {
+    content.push(`<text x="112" y="${y + index * 22}" fill="#334155" font-size="15" font-weight="600">${escapeXml(line)}</text>`);
+  });
+  y += supportLines.length * 22 + 16;
 
-  y += 22;
-  content.push(`<line x1="112" y1="${y}" x2="788" y2="${y}" stroke="#e2e8f0"/>`);
-  y += 42;
-  content.push(`<text x="112" y="${y}" fill="#64748b" font-size="14">Keep this receipt for your records.</text>`);
-  const height = y + 70;
+  const disclaimerLines = wrapText(
+    "Disclaimer: This receipt is generated electronically for record purposes and remains subject to standard PaySplit transaction verification, settlement confirmation, and fraud screening checks.",
+    92,
+  );
+  disclaimerLines.forEach((line, index) => {
+    content.push(`<text x="112" y="${y + index * 18}" fill="#64748b" font-size="12">${escapeXml(line)}</text>`);
+  });
+  y += disclaimerLines.length * 18;
+
+  const height = y + 56;
   const statusLabel = receipt.status.replaceAll("_", " ");
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${height}" viewBox="0 0 900 ${height}">
