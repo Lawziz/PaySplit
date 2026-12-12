@@ -19,7 +19,7 @@ describe("createStatementPdf", () => {
     });
     const content = Buffer.from(pdf).toString("ascii");
     expect(content.startsWith("%PDF-1.4")).toBe(true);
-    expect(content).toContain("PaySplit account statement");
+    expect(content).toContain("PaySplit Account Statement");
     expect(content).toContain("xref");
     expect(content.endsWith("%%EOF\n")).toBe(true);
   });

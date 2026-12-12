@@ -98,6 +98,9 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
     kycStatus: profile.kyc_status,
     role: profile.role,
     salaryAccountStatus: salaryAccount?.status || "not_provisioned",
+    emailVerified: Boolean(authRecord.user.email_confirmed_at),
+    lastSignInAt: authRecord.user.last_sign_in_at ?? null,
+    createdAt: profile.created_at || authRecord.user.created_at || new Date().toISOString(),
   };
   const walletBalances = new Map(ledgerBalances
     .filter((balance) => balance.accountCode.startsWith("wallet:"))
