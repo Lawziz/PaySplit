@@ -53,7 +53,8 @@ More detailed provider boundaries and technology-selection rationale are documen
 - Fixed-amount and percentage split rules, priority handling, one rule per destination, editing and execution controls.
 - Automatic split processing after a qualifying salary payment is confirmed, plus manual execution where permitted.
 - Transaction history, transaction detail views, receipts, CSV/PDF statements and salary activity summaries.
-- In-app notifications with read state, plus transactional email delivery with deduplication and retry handling.
+- In-app notifications with read state, plus transactional email delivery with deduplication and retry handling
+.
 - Settings and notification preferences.
 
 ### Administration and operations
@@ -209,4 +210,6 @@ npm run build     # Create a production build
 - [Architecture and tool-choice rationale](./docs/TOOL_CHOICE_WRITEUP.md) — deeper explanation of the stack and provider boundaries.
 - `design-reference/` — supplied Figma reference exports for authentication, dashboard, profile/KYC, salary partition/rules, Wallets, Beneficiaries, transaction history and notifications/settings design parity.
 
+## Support & Contact Disclaimer
 
+> **Notice:** The customer support details and contact form shown on the `/contact` page (including `support@paysplit.ng` and form submissions) are **placeholder/demo interfaces only** in this version of PaySplit. They are not connected to a live support inbox or ticketing service yet, and messages submitted through the form will not receive a response.
