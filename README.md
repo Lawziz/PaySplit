@@ -1,16 +1,16 @@
 # PaySplit
 
-**PaySplit is a salary-allocation platform that helps people decide how their salary should be distributed before payday.** Users configure Wallets, Beneficiaries and priority-based split rules; once an eligible salary payment is confirmed, the platform records the receipt and executes the applicable allocations. The product includes customer onboarding, identity-verification workflows, financial activity and statements, notifications, and an administrative workspace.
+**PaySplit is a salary-allocation platform that helps salaried users automatically distribute confirmed salary payments based on the users pre-set rules.** Users configure Wallets, Beneficiaries and priority-based split rules; once an eligible salary payment is confirmed, the platform records the receipt and executes the applicable allocations. The product includes customer onboarding, identity-verification workflows, financial activity and statements, notifications, and an administrative workspace.
 
-This repository contains the responsive web application and shared backend/API described by the **PaySplit Product Requirements Document (PRD) v1.2**. The PRD is included at [`docs/PaySplit_PRD_v1.2.docx`](./docs/PaySplit_PRD_v1.2.docx). The supplied Figma exports are included in `design-reference/` as the visual reference for the web experience. This release is a web application; it does not include a separate native iOS or Android app.
+This repository contains the responsive web application and shared backend/API for PaySplit. The supplied Figma exports are included in `design-reference/` as the visual reference for the web experience. This release is a web application; it does not include a separate native iOS or Android app.
 
 ## Product scope and delivery status
 
 The implementation covers the principal v1 customer and administrative workflows: account access and onboarding, Nigeria BVN/NIN verification integration, salary-account workflows, Wallets and Beneficiaries, split-rule configuration and execution, transaction history, receipts and statements, notification handling, and administrative oversight.
 
-The codebase also includes the core reliability and security foundations required by the PRD: server-side authorization, role checks, Row Level Security, encrypted sensitive identity data, a double-entry ledger, idempotency controls, signed webhook processing, audit records, and a secured scheduled-job endpoint.
+The codebase also includes core reliability and security foundations: server-side authorization, role checks, Row Level Security, encrypted sensitive identity data, a double-entry ledger, idempotency controls, signed webhook processing, audit records, and a secured scheduled-job endpoint.
 
-The application implementation is substantially aligned with the PRD's v1 functional scope. **Production readiness remains dependent on environment-specific verification**, including provider account eligibility and product enablement, production credentials, verified email sender domain, webhook and scheduled-job configuration, applied database migrations, end-to-end testing, operational monitoring, and the relevant compliance/security approvals. A code path or sandbox demonstration is not evidence that a live financial provider flow has been approved or successfully settled.
+The application implementation covers the v1 functional scope. **Production readiness remains dependent on environment-specific verification**, including provider account eligibility and product enablement, production credentials, verified email sender domain, webhook and scheduled-job configuration, applied database migrations, end-to-end testing, operational monitoring, and the relevant compliance/security approvals. A code path or sandbox demonstration is not evidence that a live financial provider flow has been approved or successfully settled.
 
 ## Technology stack
 
@@ -53,8 +53,7 @@ More detailed provider boundaries and technology-selection rationale are documen
 - Fixed-amount and percentage split rules, priority handling, one rule per destination, editing and execution controls.
 - Automatic split processing after a qualifying salary payment is confirmed, plus manual execution where permitted.
 - Transaction history, transaction detail views, receipts, CSV/PDF statements and salary activity summaries.
-- In-app notifications with read state, plus transactional email delivery with deduplication and retry handling
-.
+- In-app notifications with read state, plus transactional email delivery with deduplication and retry handling.
 - Settings and notification preferences.
 
 ### Administration and operations
@@ -90,7 +89,7 @@ Copy `.env.example` to `.env.local` and configure the values in your local envir
 | `NEXT_PUBLIC_DOJAH_WIDGET_ID` | Browser/server | EasyOnboard widget ID or full widget URL. |
 | `DOJAH_SECRET_KEY` | Server only | Dojah API access and webhook verification. |
 | `DOJAH_ENVIRONMENT` | Server only | `sandbox` or `live`. |
-| `DOJAH_BASE_URL` | Server only | Provider API base URL; sandbox default is `https://sandbox.dojah.io`. |
+| `DOJAH_BASE_URL` | Server only | Provider API base URL; sandbox default is `[https://sandbox.dojah.io](https://sandbox.dojah.io)`. |
 | `DOJAH_STATUS_PATH` | Server only | Dojah authoritative status endpoint path. |
 | `DOJAH_EASYONBOARD_TEST_MODE` | Server only | Enables the BVN/NIN fallback flow for widget sandbox testing. |
 | `DOJAH_LIVENESS_REQUIRED` | Server only | Requires provider-confirmed active liveness before approval. |
@@ -200,13 +199,12 @@ npm run build     # Create a production build
 - `src/components/` — reusable UI components and product screens.
 - `src/lib/domain/` — core financial and split-domain logic.
 - `supabase/` — database migrations and Supabase configuration.
-- `docs/` — product PRD and technical/provider documentation.
+- `docs/` — technical and provider documentation.
 - `design-reference/` — supplied Figma export screens used as the web UI reference.
 - `openapi.yaml` — OpenAPI 3.1 API contract.
 
-## Product requirements and design references
+## Technical and design references
 
-- [PaySplit PRD v1.2](./docs/PaySplit_PRD_v1.2.docx) — product goals, scope, user journeys, functional requirements, acceptance criteria and Definition of Done.
 - [Architecture and tool-choice rationale](./docs/TOOL_CHOICE_WRITEUP.md) — deeper explanation of the stack and provider boundaries.
 - `design-reference/` — supplied Figma reference exports for authentication, dashboard, profile/KYC, salary partition/rules, Wallets, Beneficiaries, transaction history and notifications/settings design parity.
 
